@@ -65,8 +65,9 @@
         <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white flex items-center justify-center text-xl shadow">🎓</div>
         <div>
           <h1 class="text-lg font-black text-violet-900 leading-tight">Lớp học Thầy Sơn</h1>
-          <div class="flex items-center gap-2 text-xs font-bold">
+          <div class="flex flex-wrap items-center gap-1.5 text-xs font-bold">
             <span id="cloud-st" class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Đang kết nối...</span>
+            <span id="cld-bdg" class="hidden px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">☁️ Cloudinary</span>
             <span id="role-bdg" class="hidden px-2 py-0.5 rounded-full bg-violet-100 text-violet-800"></span>
           </div>
         </div>
@@ -90,7 +91,7 @@
       projectId: "stem-b5970",
       appId: "1:862573219408:web:b4b5a9464945e26ff94b55"
     };
-    const COLS = { grades:"edu_grades", homeworks:"edu_homeworks", hwSubs:"edu_hw_subs", exams:"edu_exams", examSubs:"edu_exam_subs", chat:"edu_chat", transfers:"edu_transfers", settings:"edu_settings" };
+    const COLS = { grades:"edu_grades", students:"edu_students", homeworks:"edu_homeworks", hwSubs:"edu_hw_subs", exams:"edu_exams", examSubs:"edu_exam_subs", chat:"edu_chat", transfers:"edu_transfers", settings:"edu_settings" };
     const LS_PFX = "lhts_v3_";
     const MASCOTS = ["🐱","🦊","🐼","🐰","🐻","🦁","🐸","🦄","🚀","🌟"];
     const STICKERS = ["🌟 Xuất sắc quá!","🔥 Đỉnh của chóp!","👏 Trình bày sạch đẹp!","💪 Cố gắng thêm nhé!","💡 Ý tưởng thông minh!"];
@@ -104,9 +105,10 @@
     const S = {
       cloud: false, db: null, view: "landing", student: null, sTab: "hw",
       tAuth: sessionStorage.getItem("lhts_teacher") === "1", tTab: "hw", tChatGid: null,
-      grades: [], homeworks: [], hwSubs: [], exams: [], examSubs: [], chat: [],
-      settings: { username: "abc", password: "1234" },
-      ex: null, exTimer: null, exLeft: 0, exAns: {}, exImgs: {}, exViols: [], exAway: null, exLastWarn: 0, exGrace: false, exGraceInt: null,
+      grades: [], students: [], homeworks: [], hwSubs: [], exams: [], examSubs: [], chat: [],
+      stuFilterG: "ALL", stuSearch: "",
+      settings: { username: "abc", password: "1234", cldName: "", cldPreset: "" },
+      ex: null, exTimer: null, exLeft: 0, exAns: {}, exImgs: {}, exViols: [], exAway: null, exLastWarn: 0, exGrace: false, exGraceInt: null, exSubmitting: false,
       trUnsub: null, trPoll: null,
       bQs: [], editExId: null, hwFormImgs: [], editHwId: null, hwBuf: [],
       ed: null, reviewSubId: null, mCode: "", mBuf: []
@@ -120,17 +122,151 @@
     const fmtT = ts => ts ? new Date(ts).toLocaleString("vi-VN",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"}) : "";
     const loadLS = c => { try { return JSON.parse(localStorage.getItem(LS_PFX+c)||"[]"); } catch { return []; } };
     const saveLS = (c,a) => localStorage.setItem(LS_PFX+c, JSON.stringify(a));
+    const normSearch = s => String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/Đ/g,"D").toLowerCase().trim();
+    const normUser = u => String(u||"").trim().toLowerCase().replace(/\s+/g,"");
+
+    // SHA-256 thuần JS (hoạt động đồng nhất trên cả HTTPS, HTTP và mở file trực tiếp)
+    function sha256(str) {
+      const bytes = new TextEncoder().encode("lhts_salt_2026::" + String(str));
+      const K = [
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+      ];
+      let H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+      const bitLen = bytes.length * 8;
+      const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+      const buf = new Uint8Array(paddedLen);
+      buf.set(bytes); buf[bytes.length] = 0x80;
+      const dv = new DataView(buf.buffer);
+      dv.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+      dv.setUint32(paddedLen - 4, bitLen >>> 0, false);
+      const rrot = (x, n) => (x >>> n) | (x << (32 - n));
+      const W = new Uint32Array(64);
+      for (let off = 0; off < paddedLen; off += 64) {
+        for (let i = 0; i < 16; i++) W[i] = dv.getUint32(off + i * 4, false);
+        for (let i = 16; i < 64; i++) {
+          const s0 = rrot(W[i-15],7) ^ rrot(W[i-15],18) ^ (W[i-15] >>> 3);
+          const s1 = rrot(W[i-2],17) ^ rrot(W[i-2],19) ^ (W[i-2] >>> 10);
+          W[i] = (W[i-16] + s0 + W[i-7] + s1) >>> 0;
+        }
+        let [a,b,c,d,e,f,g,h] = H;
+        for (let i = 0; i < 64; i++) {
+          const S1 = rrot(e,6) ^ rrot(e,11) ^ rrot(e,25);
+          const ch = (e & f) ^ (~e & g);
+          const t1 = (h + S1 + ch + K[i] + W[i]) >>> 0;
+          const S0 = rrot(a,2) ^ rrot(a,13) ^ rrot(a,22);
+          const maj = (a & b) ^ (a & c) ^ (b & c);
+          const t2 = (S0 + maj) >>> 0;
+          h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+        }
+        H = [H[0]+a,H[1]+b,H[2]+c,H[3]+d,H[4]+e,H[5]+f,H[6]+g,H[7]+h].map(v => v >>> 0);
+      }
+      return H.map(v => v.toString(16).padStart(8,"0")).join("");
+    }
+
+    function saveStuSess(stu) {
+      if (stu) sessionStorage.setItem("lhts_student", JSON.stringify({ id:stu.id, username:stu.username, name:stu.name, gradeId:stu.gradeId, mascot:stu.mascot }));
+      else sessionStorage.removeItem("lhts_student");
+    }
+    function loadStuSess() { try { return JSON.parse(sessionStorage.getItem("lhts_student") || "null"); } catch { return null; } }
+    function isMySub(sub, stu = S.student) {
+      if (!sub || !stu) return false;
+      if (sub.studentId && stu.id) return sub.studentId === stu.id;
+      return String(sub.studentName || "").trim().toLowerCase() === String(stu.name || "").trim().toLowerCase();
+    }
+    const getStuKey = stu => stu ? (stu.id || String(stu.name || "").trim().toLowerCase()) : "";
+    const getSubStuKey = sub => sub ? (sub.studentId || String(sub.studentName || "").trim().toLowerCase()) : "";
+
+    function getHwLimitInfo(hw, stu = S.student) {
+      const baseMax = Math.max(0, Number(hw?.maxAttempts) || 0);
+      const sub = stu ? S.hwSubs.find(s => s.hwId === hw.id && isMySub(s, stu)) : null;
+      const used = sub ? Math.max(1, Number(sub.attemptCount) || 1) : 0;
+      const key = getStuKey(stu);
+      const extra = key ? Math.max(0, Number(hw?.extraAttempts?.[key]) || 0) : 0;
+      const max = baseMax > 0 ? baseMax + extra : 0;
+      const locked = max > 0 && used >= max;
+      const left = max > 0 ? Math.max(0, max - used) : Infinity;
+      return { sub, used, baseMax, extra, max, locked, left };
+    }
+
+    function getExLimitInfo(ex, stu = S.student) {
+      const baseMax = Math.max(0, Number(ex?.maxAttempts) || 0);
+      const mySubs = stu ? S.examSubs.filter(s => s.examId === ex.id && isMySub(s, stu)) : [];
+      const used = mySubs.length;
+      const key = getStuKey(stu);
+      const extra = key ? Math.max(0, Number(ex?.extraAttempts?.[key]) || 0) : 0;
+      const max = baseMax > 0 ? baseMax + extra : 0;
+      const locked = max > 0 && used >= max;
+      const left = max > 0 ? Math.max(0, max - used) : Infinity;
+      return { mySubs, used, baseMax, extra, max, locked, left };
+    }
+
+    const hasCld = () => Boolean((S.settings.cldName || "").trim() && (S.settings.cldPreset || "").trim());
+    function updateCldBadge() {
+      const el = $("cld-bdg"); if (!el) return;
+      if (hasCld()) el.classList.remove("hidden"); else el.classList.add("hidden");
+    }
+
+    async function uploadToCloudinary(dataUrl, customName="", customPreset="") {
+      const name = (customName || S.settings.cldName || "").trim();
+      const preset = (customPreset || S.settings.cldPreset || "").trim();
+      if (!name || !preset) return dataUrl;
+      const fd = new FormData();
+      fd.append("file", dataUrl);
+      fd.append("upload_preset", preset);
+      const r = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(name)}/image/upload`, { method: "POST", body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.secure_url) {
+        const msg = j?.error?.message || `HTTP ${r.status}`;
+        if (/preset/i.test(msg)) throw new Error(`Sai tên Upload Preset hoặc chưa chuyển sang Unsigned (${msg}).`);
+        if (/cloud/i.test(msg) || r.status === 401 || r.status === 404) throw new Error(`Sai Cloud Name "${name}" (${msg}).`);
+        throw new Error(`Lỗi Cloudinary: ${msg}`);
+      }
+      return j.secure_url;
+    }
+
+    async function autoUploadCld(payload) {
+      if (!hasCld()) return payload;
+      const countImgs = v => {
+        if (typeof v === "string") return v.startsWith("data:image/") ? 1 : 0;
+        if (Array.isArray(v)) return v.reduce((a, x) => a + countImgs(x), 0);
+        if (v && typeof v === "object") return Object.values(v).reduce((a, x) => a + countImgs(x), 0);
+        return 0;
+      };
+      const total = countImgs(payload);
+      if (!total) return payload;
+      toast(`☁️ Đang tải ${total} ảnh lên Cloudinary...`, "info");
+      const walk = async v => {
+        if (typeof v === "string") return v.startsWith("data:image/") ? await uploadToCloudinary(v) : v;
+        if (Array.isArray(v)) { const res = []; for (const x of v) res.push(await walk(x)); return res; }
+        if (v && typeof v === "object") { const res = {}; for (const [k, x] of Object.entries(v)) res[k] = await walk(x); return res; }
+        return v;
+      };
+      return await walk(payload);
+    }
 
     async function dbSave(k, id, data) {
-      const col = COLS[k], payload = { ...data, id };
+      const col = COLS[k];
+      let cleanData = data;
+      if (k !== "settings") {
+        try { cleanData = await autoUploadCld(data); }
+        catch (e) { toast(e.message, "error"); throw e; }
+      }
+      const payload = { ...cleanData, id };
       if (S.cloud && S.db) {
         try { await setDoc(doc(S.db, col, id), payload, { merge: true }); }
         catch (e) {
-          toast(String(e.message).includes("exceeds the maximum") ? "Dữ liệu vượt 1MB (quá nhiều ảnh). Hãy giảm bớt ảnh hoặc tách đề nhỏ hơn!" : "Lỗi Firebase: " + e.message, "error");
+          toast(String(e.message).includes("exceeds the maximum") ? "Dữ liệu vượt 1MB! Hãy bật Cloudinary trong ⚙️ Cài đặt & AI để lưu ảnh không giới hạn." : "Lỗi Firebase: " + e.message, "error");
           throw e;
         }
       } else {
-        if (k === "settings") { localStorage.setItem(LS_PFX+col, JSON.stringify(payload)); S.settings = { ...S.settings, ...payload }; }
+        if (k === "settings") { localStorage.setItem(LS_PFX+col, JSON.stringify(payload)); S.settings = { ...S.settings, ...payload }; updateCldBadge(); }
         else { const a = loadLS(col), i = a.findIndex(x=>x.id===id); if (i>=0) a[i]=payload; else a.push(payload); saveLS(col,a); if (Array.isArray(S[k])) S[k]=a; }
         handleLiveSync(k);
         if (S.view !== "exam_taking") render();
@@ -143,6 +279,16 @@
     }
 
     function handleLiveSync(k) {
+      if (k === "students" && S.student?.id) {
+        const cur = S.students.find(x => x.id === S.student.id);
+        if (!cur || cur.locked) {
+          S.student = null; saveStuSess(null);
+          if (S.view === "student") { S.view = "landing"; toast(cur?.locked ? "Tài khoản của em đã bị tạm khóa." : "Tài khoản không còn tồn tại.", "error"); }
+        } else {
+          S.student = { id: cur.id, username: cur.username, name: cur.name, gradeId: cur.gradeId, mascot: cur.mascot || "🐱" };
+          saveStuSess(S.student);
+        }
+      }
       if (k === "exams" && S.view === "exam_taking" && S.ex) {
         const lt = S.exams.find(e => e.id === S.ex.id);
         if (lt && ((lt.updatedAt && lt.updatedAt !== S.ex.updatedAt) || lt.title !== S.ex.title || JSON.stringify(lt.questions) !== JSON.stringify(S.ex.questions))) {
@@ -164,21 +310,26 @@
         try {
           S.db = getFirestore(initializeApp(FIREBASE_CONFIG));
           S.cloud = true; setCloudUI(true);
-          ["grades","homeworks","hwSubs","exams","examSubs","chat"].forEach(k => {
+          ["grades","students","homeworks","hwSubs","exams","examSubs","chat"].forEach(k => {
             onSnapshot(collection(S.db, COLS[k]), snap => {
               S[k] = snap.docs.map(d => ({ id: d.id, ...d.data() }));
               handleLiveSync(k);
               if (S.view !== "exam_taking") render();
             }, err => { console.error(err); toast("Lỗi đồng bộ Firebase: kiểm tra Rules hoặc kết nối.", "error"); });
           });
-          const c = await getDoc(doc(S.db, COLS.settings, "config"));
-          if (c.exists()) S.settings = { ...S.settings, ...c.data() };
+          const cfgRef = doc(S.db, COLS.settings, "config");
+          const c = await getDoc(cfgRef);
+          if (c.exists()) { S.settings = { ...S.settings, ...c.data() }; updateCldBadge(); }
+          onSnapshot(cfgRef, snap => {
+            if (snap.exists()) { S.settings = { ...S.settings, ...snap.data() }; updateCldBadge(); }
+          });
           return;
         } catch (e) { console.warn(e); }
       }
       S.cloud = false; setCloudUI(false);
-      ["grades","homeworks","hwSubs","exams","examSubs","chat"].forEach(k => S[k] = loadLS(COLS[k]));
+      ["grades","students","homeworks","hwSubs","exams","examSubs","chat"].forEach(k => S[k] = loadLS(COLS[k]));
       try { const s = JSON.parse(localStorage.getItem(LS_PFX+COLS.settings)||"null"); if (s) S.settings = { ...S.settings, ...s }; } catch {}
+      updateCldBadge();
     }
     function setCloudUI(on) {
       const e = $("cloud-st"); if (!e) return;
@@ -426,6 +577,7 @@
     }
 
     function compressImg(fileOrUrl, maxW=1100, q=0.68) {
+      if (hasCld() && maxW <= 1100) { maxW = 1450; q = Math.max(q, 0.80); }
       return new Promise((res, rej) => {
         const im = new Image();
         im.onload = () => {
@@ -436,8 +588,10 @@
           res(c.toDataURL("image/jpeg", q));
         };
         im.onerror = () => rej(new Error("Không đọc được tệp ảnh."));
-        if (typeof fileOrUrl === "string") im.src = fileOrUrl;
-        else { const r = new FileReader(); r.onload = e => im.src = e.target.result; r.onerror = rej; r.readAsDataURL(fileOrUrl); }
+        if (typeof fileOrUrl === "string") {
+          if (/^https?:\/\//i.test(fileOrUrl)) im.crossOrigin = "anonymous";
+          im.src = fileOrUrl;
+        } else { const r = new FileReader(); r.onload = e => im.src = e.target.result; r.onerror = rej; r.readAsDataURL(fileOrUrl); }
       });
     }
 
@@ -468,6 +622,16 @@
     function getAiCfg() { return { key:(localStorage.getItem("lhts_gemini_key")||"").trim(), model:(localStorage.getItem("lhts_gemini_model")||"").trim()||"gemini-4-hydrogen" }; }
     const fileToB64 = (f, fm="") => new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>{ const s=String(r.result||""), i=s.indexOf(","), dt=s.slice(0,i).match(/data:(.*?);/)?.[1]||""; res({mime:fm||(dt&&dt!=="application/octet-stream"?dt:"")||f.type||"application/pdf",b64:s.slice(i+1)}); }; r.onerror=()=>rej(new Error(`Không đọc được "${f.name}".`)); r.readAsDataURL(f); });
     const urlToB64 = u => { const i=u.indexOf(","); return { mime:u.slice(0,i).match(/data:(.*?);/)?.[1]||"image/jpeg", b64:u.slice(i+1) }; };
+    async function imgToB64(u) {
+      if (!u) return null;
+      if (u.startsWith("data:")) return urlToB64(u);
+      const resp = await fetch(u);
+      if (!resp.ok) throw new Error("Không tải được ảnh từ Cloudinary để gửi cho AI.");
+      const blob = await resp.blob();
+      return await new Promise((res, rej) => {
+        const r = new FileReader(); r.onload = () => res(urlToB64(String(r.result || ""))); r.onerror = rej; r.readAsDataURL(blob);
+      });
+    }
 
     async function prepAiFiles(fl) {
       const list = Array.from(fl||[]).slice(0,6), out = [];
@@ -802,7 +966,15 @@
       c.onpointerup = () => { if(!S.ed?.down) return; S.ed.down=false; saveEdP(); };
     }
     const saveEdP = () => { const c=$("ed-canvas"); if(c&&S.ed){ S.ed.edMap[S.ed.pIdx]=c.toDataURL("image/jpeg",.76); renderEdP(); } };
-    function loadEdPage(i) { S.ed.pIdx=i; S.ed.hist=[]; const c=$("ed-canvas"); if(!c) return; const im=new Image(); im.onload=()=>{c.width=im.width;c.height=im.height;c.getContext("2d").drawImage(im,0,0);}; im.src=S.ed.edMap[i]||S.ed.orig[i].src; renderEdP(); }
+    function loadEdPage(i) {
+      S.ed.pIdx=i; S.ed.hist=[]; const c=$("ed-canvas"); if(!c) return;
+      const src = S.ed.edMap[i] || S.ed.orig[i].src;
+      const im = new Image();
+      if (/^https?:\/\//i.test(src)) im.crossOrigin = "anonymous";
+      im.onload = () => { c.width=im.width; c.height=im.height; c.getContext("2d").drawImage(im,0,0); };
+      im.onerror = () => toast("Không tải được ảnh vào khung chấm (kiểm tra kết nối mạng).","error");
+      im.src = src; renderEdP();
+    }
     const renderEdP = () => { const b=$("ed-pages"); if(b&&S.ed) b.innerHTML=S.ed.orig.map((it,i)=>`<button onclick="loadEdPage(${i})" class="px-2.5 py-1 rounded-xl text-xs font-black border-2 ${i===S.ed.pIdx?"bg-violet-600 text-white border-violet-600":"bg-white text-slate-700"}">${esc(it.label)}${S.ed.edMap[i]?" 🔴":""}</button>`).join(""); };
     window.loadEdPage = loadEdPage;
     window.setEdT = (t,btn) => { S.ed.tool=t; document.querySelectorAll(".ed-t").forEach(b=>{b.classList.remove("bg-violet-600","text-white");b.classList.add("bg-white");}); btn.classList.remove("bg-white"); btn.classList.add("bg-violet-600","text-white"); };
@@ -821,13 +993,13 @@
           if (!esQs.length) throw new Error("Đề không có câu Tự luận.");
           const qImgs = esQs.flatMap(q => (q.images||[]).slice(0,2).map((src,i)=>({ label:`Hình đề Câu ${q.qNum} (#${i+1})`, src })));
           const sImgs = ed.orig.slice(0,5);
-          files = [...qImgs, ...sImgs].map(x => urlToB64(x.src));
+          files = (await Promise.all([...qImgs, ...sImgs].map(x => imgToB64(x.src)))).filter(Boolean);
           const maxP = esQs.reduce((a,q)=>a+(Number(q.points)||0), 0);
           const det = esQs.map(q=>`- Câu ${q.qNum} (Max ${q.points||1}đ): ${q.text}\n  Barem: ${q.answer||"(Tự giải đối chiếu)"}\n  HS gõ: ${sub.answers?.[q.id]||"(Xem ảnh)"}\n  Ảnh HS: ${sImgs.filter(x=>x.qid===q.id).map(x=>x.label).join(", ")||"Không"}`).join("\n\n");
           prompt = `Chấm PHẦN TỰ LUẬN cho HS "${sub.studentName}" (Đề: ${par?.title}, Max ${maxP}đ).\nThứ tự ảnh: ${[...qImgs,...sImgs].map((x,i)=>`Ảnh ${i+1}: ${x.label}`).join(" | ")||"Không"}.\n\n${det}\n\nTrả lời ngắn gọn bằng tiếng Việt theo 3 mục: 1. Điểm đề xuất (X/${maxP}, chia từng câu) 2. Lỗi sai cụ thể 3. Nhận xét động viên.`;
         } else {
           const pImgs = (par?.attachments||[]).slice(0,3), sImgs = ed.orig.slice(0,5);
-          files = [...pImgs, ...sImgs.map(x=>x.src)].map(urlToB64);
+          files = (await Promise.all([...pImgs, ...sImgs.map(x=>x.src)].map(imgToB64))).filter(Boolean);
           const notes = [...pImgs.map((_,i)=>`Ảnh ${i+1}: Đề bài`), ...sImgs.map((x,i)=>`Ảnh ${pImgs.length+i+1}: Bài HS (${x.label})`)].join(" | ");
           prompt = `Chấm bài tập "${par?.title}" cho HS "${sub.studentName}". Thứ tự ảnh: ${notes||"Không"}.\nĐề: ${par?.desc||"(Xem ảnh đề)"}\nBarem: ${par?.answerKey||"(Tự giải đối chiếu)"}\nHS gõ: ${sub.textAnswer||"(Xem ảnh)"}\n\nTrả lời ngắn gọn tiếng Việt: 1. Điểm đề xuất (X/10) 2. Lỗi sai cụ thể 3. Nhận xét động viên.`;
         }
@@ -868,7 +1040,23 @@
       let y=52; lns.forEach((l,i)=>{ hx.fillStyle=i===0?"#5b21b6":"#1e293b"; hx.font=`${l.b?"bold":"normal"} ${i===0?32:25}px Arial`; hx.fillText(l.t,34,y); y+=38; });
       pdf.addImage(hc.toDataURL("image/jpeg",.92),"JPEG",m,m,pW-2*m,Math.min((hc.height/hc.width)*(pW-2*m),265));
       const imgs = isEx ? collectEssayImgs(par,sub).map((it,i)=>sub.editedEssayImages?.[i]||it.src) : (sub.images||[]).map((s,i)=>sub.editedImages?.[i]||s);
-      for (const s of imgs) { pdf.addPage(); await new Promise(r=>{ const im=new Image(); im.onload=()=>{ const rt=Math.min((pW-2*m)/im.width,(pH-2*m)/im.height); pdf.addImage(s,"JPEG",(pW-im.width*rt)/2,m,im.width*rt,im.height*rt); r(); }; im.onerror=r; im.src=s; }); }
+      for (const s of imgs) {
+        pdf.addPage();
+        await new Promise(r => {
+          const im = new Image();
+          if (/^https?:\/\//i.test(s)) im.crossOrigin = "anonymous";
+          im.onload = () => {
+            try {
+              const cv = document.createElement("canvas"); cv.width = im.width; cv.height = im.height;
+              const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0,0,cv.width,cv.height); cx.drawImage(im,0,0);
+              const rt = Math.min((pW-2*m)/im.width, (pH-2*m)/im.height);
+              pdf.addImage(cv.toDataURL("image/jpeg",.88),"JPEG",(pW-im.width*rt)/2,m,im.width*rt,im.height*rt);
+            } catch (err) { console.warn(err); }
+            r();
+          };
+          im.onerror = r; im.src = s;
+        });
+      }
       pdf.save(`${(sub.studentName+"_"+(par?.title||"BaiLam")).normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9]+/g,"_")}.pdf`);
       toast("Đã tải PDF!","success");
     };
@@ -970,14 +1158,14 @@
     function render() {
       const b=$("role-bdg"), a=$("hdr-act");
       if (S.view==="student" && S.student) {
-        const g=S.grades.find(x=>x.id===S.student.gradeId); b.classList.remove("hidden"); b.textContent=`${S.student.mascot} ${S.student.name} • ${g?.name||""}`;
-        a.innerHTML=`<button onclick="logoutS()" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 font-extrabold text-xs">🚪 Thoát khối</button>`;
+        const g=S.grades.find(x=>x.id===S.student.gradeId); b.classList.remove("hidden"); b.textContent=`${S.student.mascot} ${S.student.name} (@${S.student.username||""}) • ${g?.name||""}`;
+        a.innerHTML=`<button onclick="openStuProfile()" class="px-3 py-1.5 rounded-xl bg-violet-50 text-violet-800 border border-violet-200 font-extrabold text-xs">👤 Tài khoản</button><button onclick="logoutS()" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 font-extrabold text-xs">🚪 Đăng xuất</button>`;
       } else if (S.view==="teacher" && S.tAuth) {
         b.classList.remove("hidden"); b.textContent="👨‍🏫 Giáo viên";
         a.innerHTML=`<button onclick="seedData()" class="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-900 font-extrabold text-xs">✨ Mẫu</button><button onclick="logoutT()" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 font-extrabold text-xs">🚪 Đăng xuất</button>`;
       } else {
         b.classList.add("hidden");
-        a.innerHTML = S.view==="landing" ? `<button onclick="openMobEntry()" class="btn-3d px-3 py-1.5 rounded-xl bg-emerald-500 text-white font-extrabold text-xs">📱 Gửi ảnh ĐT→PC</button><button onclick="openTLogin()" class="btn-3d px-3 py-1.5 rounded-xl bg-violet-600 text-white font-extrabold text-xs">👨‍🏫 Giáo viên</button>` : "";
+        a.innerHTML = S.view==="landing" ? `<button onclick="openStuAuth('login')" class="btn-3d px-3 py-1.5 rounded-xl bg-sky-500 text-white font-extrabold text-xs">🔑 Học sinh</button><button onclick="openMobEntry()" class="btn-3d px-3 py-1.5 rounded-xl bg-emerald-500 text-white font-extrabold text-xs">📱 Gửi ảnh ĐT→PC</button><button onclick="openTLogin()" class="btn-3d px-3 py-1.5 rounded-xl bg-violet-600 text-white font-extrabold text-xs">👨‍🏫 Giáo viên</button>` : "";
       }
       const root = $("app-root");
       if (S.view==="mobile_transfer") renderMob(root);
@@ -991,21 +1179,170 @@
     function renderLanding(root) {
       const gs = [...S.grades].sort((a,b)=>(a.name||"").localeCompare(b.name||""));
       const gr = ["from-violet-500 to-fuchsia-500","from-sky-500 to-indigo-500","from-emerald-500 to-teal-500","from-amber-500 to-orange-500"];
-      root.innerHTML = `<div class="text-center max-w-2xl mx-auto mb-7"><h2 class="text-3xl font-black text-violet-950 mb-1.5">Chào mừng đến Lớp học Thầy Sơn! 🚀</h2><p class="text-slate-600 font-semibold text-sm">Chọn đúng khối lớp và nhập mật mã để vào học, làm bài tập và thi đấu.</p></div>
-        ${gs.length ? `<div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">${gs.map((g,i)=>`<div onclick="openGPass('${g.id}')" class="card p-5 cursor-pointer hover:-translate-y-1 transition-all"><div class="w-12 h-12 rounded-2xl bg-gradient-to-br ${gr[i%4]} text-white flex items-center justify-center text-2xl mb-3 shadow">${esc(g.icon||"📚")}</div><div class="flex justify-between"><h3 class="text-lg font-black">${esc(g.name)}</h3><span>🔒</span></div><p class="text-xs text-slate-500 font-bold mb-3">${esc(g.desc||"Không gian riêng tư")}</p><div class="flex justify-between text-xs font-extrabold text-violet-700 bg-violet-50 px-3 py-1.5 rounded-xl"><span>📝 ${S.homeworks.filter(h=>h.gradeId===g.id).length} BT</span><span>🏆 ${S.exams.filter(e=>e.gradeId===g.id).length} Đề</span></div></div>`).join("")}</div>` : `<div class="card p-8 text-center max-w-md mx-auto"><h3 class="text-lg font-black mb-3">Chưa có khối lớp nào</h3><button onclick="openTLogin()" class="btn-3d px-6 py-2.5 rounded-2xl bg-violet-600 text-white font-black">👨‍🏫 Đăng nhập Giáo viên</button></div>`}`;
+      root.innerHTML = `<div class="text-center max-w-2xl mx-auto mb-6">
+          <h2 class="text-3xl font-black text-violet-950 mb-1.5">Chào mừng đến Lớp học Thầy Sơn! 🚀</h2>
+          <p class="text-slate-600 font-semibold text-sm mb-4">Đăng nhập bằng tài khoản học sinh để lưu xuyên suốt điểm bài tập, kết quả thi và nhận xét của thầy.</p>
+          ${gs.length ? `<div class="flex flex-wrap justify-center gap-2.5">
+            <button onclick="openStuAuth('login')" class="btn-3d px-5 py-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white font-black text-sm">🔑 Đăng nhập Học sinh</button>
+            <button onclick="openStuAuth('register')" class="btn-3d px-5 py-2.5 rounded-2xl bg-white border-2 border-violet-300 text-violet-800 font-black text-sm">📝 Đăng ký tài khoản mới</button>
+          </div>` : ""}
+        </div>
+        ${gs.length ? `<div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">${gs.map((g,i)=>`<div onclick="openGPass('${g.id}')" class="card p-5 cursor-pointer hover:-translate-y-1 transition-all"><div class="w-12 h-12 rounded-2xl bg-gradient-to-br ${gr[i%4]} text-white flex items-center justify-center text-2xl mb-3 shadow">${esc(g.icon||"📚")}</div><div class="flex justify-between"><h3 class="text-lg font-black">${esc(g.name)}</h3><span>🔒</span></div><p class="text-xs text-slate-500 font-bold mb-3">${esc(g.desc||"Không gian riêng tư")}</p><div class="flex justify-between text-xs font-extrabold text-violet-700 bg-violet-50 px-3 py-1.5 rounded-xl"><span>👩‍🎓 ${S.students.filter(s=>s.gradeId===g.id).length} HS</span><span>📝 ${S.homeworks.filter(h=>h.gradeId===g.id).length} BT</span><span>🏆 ${S.exams.filter(e=>e.gradeId===g.id).length} Đề</span></div></div>`).join("")}</div>` : `<div class="card p-8 text-center max-w-md mx-auto"><h3 class="text-lg font-black mb-3">Chưa có khối lớp nào</h3><button onclick="openTLogin()" class="btn-3d px-6 py-2.5 rounded-2xl bg-violet-600 text-white font-black">👨‍🏫 Đăng nhập Giáo viên</button></div>`}`;
     }
 
-    window.openGPass = gid => {
-      const g = S.grades.find(x=>x.id===gid); if (!g) return;
-      openModal(`🔒 Vào ${esc(g.name)}`, `<form onsubmit="loginS(event,'${gid}')" class="space-y-3">
-        <input id="sn" required placeholder="Họ và tên của em *" class="w-full px-4 py-2.5 rounded-xl border-2 border-purple-200 font-bold" />
-        <input id="sp" type="password" required placeholder="Mật mã ${esc(g.name)} *" class="w-full px-4 py-2.5 rounded-xl border-2 border-purple-200 font-bold" />
-        <div class="flex flex-wrap gap-1.5">${MASCOTS.map((m,i)=>`<button type="button" onclick="pickM(this,'${m}')" class="mo text-xl w-10 h-10 rounded-xl border-2 ${i===0?"border-violet-500 bg-violet-100":"border-slate-200"}">${m}</button>`).join("")}</div><input type="hidden" id="sm" value="${MASCOTS[0]}" />
-        <button class="btn-3d w-full py-2.5 rounded-2xl bg-violet-600 text-white font-black">🚀 Vào lớp</button></form>`, "max-w-md");
+    // --- ĐĂNG NHẬP & ĐĂNG KÝ TÀI KHOẢN HỌC SINH ---
+    window.openGPass = gid => openStuAuth("login", gid);
+
+    window.openStuAuth = (mode = "login", preGid = "") => {
+      if (!S.grades.length) return toast("Chưa có khối lớp nào! Hãy chờ Thầy Sơn mở lớp.", "warn");
+      const gs = [...S.grades].sort((a,b)=>(a.name||"").localeCompare(b.name||""));
+      const selG = preGid && gs.some(g=>g.id===preGid) ? preGid : gs[0].id;
+      const gName = preGid ? (gs.find(g=>g.id===preGid)?.name || "") : "";
+      const isReg = mode === "register";
+
+      openModal(gName ? `🎓 Cổng Học sinh — ${esc(gName)}` : "🎓 Tài khoản Học sinh", `<div class="space-y-3.5">
+        <div class="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-violet-50 border border-violet-200">
+          <button type="button" onclick="openStuAuth('login','${esc(preGid)}')" class="py-2 rounded-xl font-black text-xs sm:text-sm ${!isReg?"bg-violet-600 text-white shadow":"text-violet-800 hover:bg-white"}">🔑 Đăng nhập</button>
+          <button type="button" onclick="openStuAuth('register','${esc(preGid)}')" class="py-2 rounded-xl font-black text-xs sm:text-sm ${isReg?"bg-violet-600 text-white shadow":"text-violet-800 hover:bg-white"}">📝 Đăng ký mới</button>
+        </div>
+
+        ${!isReg ? `<form onsubmit="doStuLogin(event,'${esc(preGid)}')" class="space-y-3">
+          <div>
+            <label class="block text-xs font-black text-slate-600 mb-1">Tên đăng nhập *</label>
+            <input id="sa-lu" required autocomplete="username" placeholder="VD: minhanh6a" class="w-full px-4 py-2.5 rounded-xl border-2 border-purple-200 font-bold text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-black text-slate-600 mb-1">Mật khẩu *</label>
+            <div class="relative">
+              <input id="sa-lp" type="password" required autocomplete="current-password" placeholder="Nhập mật khẩu của em" class="w-full px-4 py-2.5 pr-10 rounded-xl border-2 border-purple-200 font-bold text-sm" />
+              <button type="button" onclick="$('sa-lp').type=$('sa-lp').type==='password'?'text':'password'" class="absolute right-3 top-1/2 -translate-y-1/2">👁️</button>
+            </div>
+          </div>
+          <button class="btn-3d w-full py-2.5 rounded-2xl bg-violet-600 text-white font-black">🚀 Đăng nhập vào lớp</button>
+          <p class="text-center text-xs font-bold text-slate-500">Chưa có tài khoản? <button type="button" onclick="openStuAuth('register','${esc(preGid)}')" class="text-violet-700 underline font-black">Đăng ký ngay →</button></p>
+        </form>` : `<form onsubmit="doStuRegister(event)" class="space-y-2.5">
+          <div class="grid sm:grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-black text-slate-600 mb-1">Khối lớp của em *</label>
+              <select id="sa-rg" required class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm bg-white">${gs.map(g=>`<option value="${g.id}" ${g.id===selG?"selected":""}>${esc(g.name)}</option>`).join("")}</select>
+            </div>
+            <div>
+              <label class="block text-xs font-black text-slate-600 mb-1">Mã lớp (Thầy Sơn cấp) *</label>
+              <input id="sa-rc" type="password" required placeholder="Nhập mật mã khối" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-black text-slate-600 mb-1">Họ và tên đầy đủ *</label>
+            <input id="sa-rn" required placeholder="VD: Nguyễn Minh Anh" class="w-full px-3.5 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-black text-slate-600 mb-1">Tên đăng nhập (viết liền, không dấu, ≥3 ký tự) *</label>
+            <input id="sa-ru" required autocomplete="username" placeholder="VD: minhanh6a hoặc số điện thoại" class="w-full px-3.5 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" />
+          </div>
+          <div class="grid sm:grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-black text-slate-600 mb-1">Mật khẩu (≥4 ký tự) *</label>
+              <input id="sa-rp" type="password" required minlength="4" autocomplete="new-password" placeholder="Tạo mật khẩu" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-black text-slate-600 mb-1">Nhập lại mật khẩu *</label>
+              <input id="sa-rp2" type="password" required minlength="4" autocomplete="new-password" placeholder="Gõ lại mật khẩu" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-black text-slate-600 mb-1">Chọn biểu tượng yêu thích</label>
+            <div class="flex flex-wrap gap-1.5">${MASCOTS.map((m,i)=>`<button type="button" onclick="pickM(this,'${m}')" class="mo text-xl w-9 h-9 rounded-xl border-2 ${i===0?"border-violet-500 bg-violet-100":"border-slate-200"}">${m}</button>`).join("")}</div>
+            <input type="hidden" id="sm" value="${MASCOTS[0]}" />
+          </div>
+          <button class="btn-3d w-full py-2.5 rounded-2xl bg-emerald-500 text-white font-black">✅ Tạo tài khoản & Vào lớp</button>
+        </form>`}
+      </div>`, "max-w-md");
     };
-    window.pickM = (b,m) => { $("sm").value=m; document.querySelectorAll(".mo").forEach(x=>x.className="mo text-xl w-10 h-10 rounded-xl border-2 border-slate-200"); b.className="mo text-xl w-10 h-10 rounded-xl border-2 border-violet-500 bg-violet-100"; };
-    window.loginS = (e,gid) => { e.preventDefault(); const g=S.grades.find(x=>x.id===gid); if(!g||$("sp").value.trim()!==String(g.passcode)) return toast("Sai mật mã khối!","error"); S.student={gradeId:gid,name:$("sn").value.trim(),mascot:$("sm").value}; S.sTab="hw"; S.view="student"; closeModal(); render(); };
-    window.logoutS = () => { S.student=null; S.view="landing"; render(); };
+
+    window.pickM = (b,m) => { $("sm").value=m; document.querySelectorAll(".mo").forEach(x=>x.className="mo text-xl w-9 h-9 rounded-xl border-2 border-slate-200"); b.className="mo text-xl w-9 h-9 rounded-xl border-2 border-violet-500 bg-violet-100"; };
+
+    window.doStuLogin = (e, preGid = "") => {
+      e.preventDefault();
+      const u = normUser($("sa-lu").value), pw = $("sa-lp").value;
+      const stu = S.students.find(x => normUser(x.username) === u);
+      if (!stu) return toast("Không tìm thấy tên đăng nhập này! Nếu chưa có tài khoản hãy chọn mục Đăng ký mới.", "error");
+      if (stu.locked) return toast("Tài khoản của em đang bị tạm khóa. Hãy liên hệ Thầy Sơn!", "error");
+      if (stu.passHash !== sha256(pw)) return toast("Mật khẩu chưa chính xác! Nếu quên mật khẩu hãy nhờ Thầy Sơn đặt lại.", "error");
+      S.student = { id: stu.id, username: stu.username, name: stu.name, gradeId: stu.gradeId, mascot: stu.mascot || "🐱" };
+      saveStuSess(S.student);
+      S.sTab = "hw"; S.view = "student"; closeModal(); render();
+      const g = S.grades.find(x => x.id === stu.gradeId);
+      if (preGid && preGid !== stu.gradeId) toast(`Đã đăng nhập vào đúng khối của em (${g?.name || ""})!`, "info");
+      else toast(`Chào mừng ${stu.name} trở lại lớp!`, "success");
+    };
+
+    window.doStuRegister = async e => {
+      e.preventDefault();
+      const gid = $("sa-rg").value, code = $("sa-rc").value.trim();
+      const g = S.grades.find(x => x.id === gid);
+      if (!g || code !== String(g.passcode)) return toast("Sai mã lớp! Hãy kiểm tra lại mật mã khối Thầy Sơn đã gửi.", "error");
+      const name = $("sa-rn").value.trim(), u = normUser($("sa-ru").value);
+      const pw = $("sa-rp").value, pw2 = $("sa-rp2").value, mascot = $("sm").value || MASCOTS[0];
+      if (!name || name.length < 2) return toast("Vui lòng nhập đầy đủ Họ và tên!", "warn");
+      if (!/^[a-z0-9._-]{3,24}$/.test(u)) return toast("Tên đăng nhập dài 3–24 ký tự, chỉ gồm chữ không dấu, số hoặc dấu . _ - (không khoảng trắng).", "warn");
+      if (pw.length < 4) return toast("Mật khẩu cần tối thiểu 4 ký tự!", "warn");
+      if (pw !== pw2) return toast("Mật khẩu nhập lại chưa khớp!", "warn");
+      if (S.students.some(x => normUser(x.username) === u)) return toast("Tên đăng nhập này đã có bạn dùng rồi! Hãy thêm số phía sau (VD: " + u + "01).", "error");
+
+      const id = uid("stu");
+      const stuObj = { id, username: u, passHash: sha256(pw), name, gradeId: gid, mascot, locked: false, createdAt: Date.now() };
+      await dbSave("students", id, stuObj);
+      S.student = { id, username: u, name, gradeId: gid, mascot };
+      saveStuSess(S.student);
+      S.sTab = "hw"; S.view = "student"; closeModal(); render();
+      if (typeof confetti === "function") confetti({ particleCount: 55, spread: 60 });
+      toast(`🎉 Đăng ký thành công! Chào mừng ${name} vào ${g.name}.`, "success");
+    };
+
+    window.logoutS = () => { S.student = null; saveStuSess(null); S.view = "landing"; toast("Đã đăng xuất tài khoản học sinh.", "info"); render(); };
+
+    window.openStuProfile = () => {
+      if (!S.student) return;
+      const g = S.grades.find(x => x.id === S.student.gradeId);
+      openModal("👤 Tài khoản của em", `<div class="space-y-4">
+        <div class="p-4 rounded-2xl bg-violet-50 border border-violet-200 flex items-center gap-3">
+          <div class="text-4xl">${esc(S.student.mascot)}</div>
+          <div>
+            <div class="font-black text-base text-violet-950">${esc(S.student.name)}</div>
+            <div class="text-xs font-bold text-slate-600">Tên đăng nhập: <b>@${esc(S.student.username)}</b> • ${esc(g?.name || "")}</div>
+          </div>
+        </div>
+        <div class="space-y-2">
+          <div class="text-xs font-black text-slate-600">Đổi biểu tượng Mascot:</div>
+          <div class="flex flex-wrap gap-1.5">${MASCOTS.map(m=>`<button type="button" onclick="saveStuMascot('${m}')" class="text-xl w-10 h-10 rounded-xl border-2 ${m===S.student.mascot?"border-violet-600 bg-violet-100":"border-slate-200 hover:bg-slate-50"}">${m}</button>`).join("")}</div>
+        </div>
+        <form onsubmit="changeStuPass(event)" class="p-3.5 rounded-2xl bg-slate-50 border space-y-2.5">
+          <div class="text-xs font-black text-violet-900">🔑 Đổi mật khẩu tài khoản</div>
+          <input id="sp-old" type="password" required placeholder="Mật khẩu hiện tại *" class="w-full px-3 py-2 rounded-xl border bg-white text-sm font-bold" />
+          <div class="grid sm:grid-cols-2 gap-2">
+            <input id="sp-new" type="password" required minlength="4" placeholder="Mật khẩu mới (≥4 ký tự) *" class="w-full px-3 py-2 rounded-xl border bg-white text-sm font-bold" />
+            <input id="sp-new2" type="password" required minlength="4" placeholder="Nhập lại mật khẩu mới *" class="w-full px-3 py-2 rounded-xl border bg-white text-sm font-bold" />
+          </div>
+          <button class="btn-3d w-full py-2 rounded-xl bg-violet-600 text-white font-black text-sm">💾 Lưu mật khẩu mới</button>
+        </form>
+      </div>`, "max-w-md");
+    };
+    window.saveStuMascot = async m => {
+      const stu = S.students.find(x => x.id === S.student?.id); if (!stu) return;
+      await dbSave("students", stu.id, { ...stu, mascot: m });
+      S.student.mascot = m; saveStuSess(S.student);
+      toast("Đã đổi biểu tượng!", "success"); openStuProfile(); render();
+    };
+    window.changeStuPass = async e => {
+      e.preventDefault();
+      const stu = S.students.find(x => x.id === S.student?.id); if (!stu) return;
+      if (stu.passHash !== sha256($("sp-old").value)) return toast("Mật khẩu hiện tại chưa đúng!", "error");
+      const np = $("sp-new").value, np2 = $("sp-new2").value;
+      if (np.length < 4) return toast("Mật khẩu mới cần tối thiểu 4 ký tự!", "warn");
+      if (np !== np2) return toast("Mật khẩu nhập lại chưa khớp!", "warn");
+      await dbSave("students", stu.id, { ...stu, passHash: sha256(np), updatedAt: Date.now() });
+      toast("Đã đổi mật khẩu thành công!", "success"); closeModal();
+    };
 
     window.openTLogin = () => {
       if (S.tAuth) { S.view="teacher"; render(); return; }
@@ -1024,33 +1361,45 @@
       if (S.sTab==="hw") {
         const ls = S.homeworks.filter(h=>h.gradeId===gradeId).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
         html = ls.length ? `<div class="grid md:grid-cols-2 gap-4">${ls.map(hw=>{
-          const my = S.hwSubs.find(s=>s.hwId===hw.id && s.studentName.toLowerCase()===name.toLowerCase());
+          const info = getHwLimitInfo(hw), my = info.sub;
+          const limBadge = info.max > 0
+            ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-black ${info.locked?"bg-rose-100 text-rose-700":"bg-sky-100 text-sky-800"}">🔁 ${info.used}/${info.max} lượt</span>`
+            : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">🔁 Không giới hạn</span>`;
+          const actBtn = info.locked
+            ? `<div class="flex gap-2"><button disabled class="flex-1 py-2 rounded-xl bg-slate-200 text-slate-500 font-black text-sm cursor-not-allowed">🔒 Đã hết lượt nộp (${info.used}/${info.max})</button><button onclick="S.sTab='scores';render()" class="btn-3d px-3 py-2 rounded-xl bg-emerald-500 text-white font-black text-xs">⭐ Xem điểm</button></div>`
+            : `<button onclick="openHwSub('${hw.id}')" class="btn-3d w-full py-2 rounded-xl bg-violet-600 text-white font-black text-sm">${my ? (info.max>0 ? `✏️ Nộp lại (còn ${info.left} lượt)` : "✏️ Nộp lại") : (info.max>0 ? `🚀 Làm & Nộp bài (tối đa ${info.max} lần)` : "🚀 Làm & Nộp bài")}</button>`;
           return `<div class="card p-4 flex flex-col justify-between gap-2.5"><div>
-            <div class="flex justify-between gap-2 mb-1"><h3 class="font-black text-violet-950">${esc(hw.title)}</h3><span class="px-2 py-0.5 rounded-full text-xs font-black shrink-0 ${my?"bg-emerald-100 text-emerald-700":"bg-amber-100 text-amber-700"}">${my?"✅ Đã nộp":"Chưa nộp"}</span></div>
+            <div class="flex flex-wrap justify-between items-start gap-1.5 mb-1"><h3 class="font-black text-violet-950">${esc(hw.title)}</h3><div class="flex items-center gap-1 shrink-0">${limBadge}<span class="px-2 py-0.5 rounded-full text-xs font-black ${my?"bg-emerald-100 text-emerald-700":"bg-amber-100 text-amber-700"}">${my?"✅ Đã nộp":"Chưa nộp"}</span></div></div>
             <p class="text-sm text-slate-600 whitespace-pre-wrap">${esc(hw.desc||"")}</p>
             ${(hw.attachments||[]).length?`<div class="flex flex-wrap gap-1.5 mt-2">${hw.attachments.map(s=>`<img src="${s}" onclick="zoomImg(this.src)" class="h-24 rounded-xl border cursor-zoom-in" />`).join("")}</div>`:""}
             ${hw.due?`<div class="text-xs font-bold text-rose-600 mt-1">⏰ Hạn: ${esc(hw.due)}</div>`:""}</div>
-            <button onclick="openHwSub('${hw.id}')" class="btn-3d w-full py-2 rounded-xl bg-violet-600 text-white font-black text-sm">${my?"✏️ Nộp lại":"🚀 Làm & Nộp bài"}</button></div>`;
+            ${actBtn}</div>`;
         }).join("")}</div>` : `<div class="card p-8 text-center font-bold text-slate-500">Chưa có bài tập nào.</div>`;
       } else if (S.sTab==="exam") {
         const ls = S.exams.filter(e=>e.gradeId===gradeId).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
         html = ls.length ? `<div class="grid md:grid-cols-2 gap-4">${ls.map(ex=>{
           const subs = S.examSubs.filter(s=>s.examId===ex.id).sort((a,b)=>(b.totalScore??b.autoScore??0)-(a.totalScore??a.autoScore??0));
-          const my = subs.find(s=>s.studentName.toLowerCase()===name.toLowerCase());
+          const top3 = []; const seenTop = new Set();
+          for (const s of subs) { const k = getSubStuKey(s); if (!seenTop.has(k)) { seenTop.add(k); top3.push(s); if (top3.length >= 3) break; } }
+          const info = getExLimitInfo(ex), my = subs.find(s=>isMySub(s));
+          const limTxt = info.max > 0 ? `🔁 Lượt thi: ${info.used}/${info.max}` : "🔁 Không giới hạn lượt";
+          const startBtn = info.locked
+            ? `<button disabled class="flex-1 py-2 rounded-xl bg-slate-200 text-slate-500 font-black text-sm cursor-not-allowed">🔒 Hết lượt thi (${info.used}/${info.max})</button>`
+            : `<button onclick="startEx('${ex.id}')" class="btn-3d flex-1 py-2 rounded-xl bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white font-black text-sm">${my ? (info.max>0 ? `🔄 Thi lại (còn ${info.left} lượt)` : "🔄 Thi lại") : (info.max>0 ? `⚡ Vào thi (${info.max} lượt)` : "⚡ Vào thi")}</button>`;
           return `<div class="card p-4 flex flex-col justify-between gap-2.5"><div>
             <div class="flex justify-between gap-2 mb-1"><h3 class="font-black text-violet-950">🏆 ${esc(ex.title)}</h3><span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 text-xs font-black shrink-0">⏱ ${ex.duration}p</span></div>
-            <div class="text-xs font-bold text-slate-500">📋 ${(ex.questions||[]).length} câu • 🛡️ Max ${ex.maxViolations||3} lần thoát</div>
-            ${subs.length?`<div class="bg-amber-50 rounded-xl p-2 border border-amber-200 text-xs mt-2">${subs.slice(0,3).map((s,i)=>`<div class="flex justify-between font-bold"><span>${["🥇","🥈","🥉"][i]} ${esc(s.studentName)}</span><span>${s.totalScore??s.autoScore??0}đ</span></div>`).join("")}</div>`:""}</div>
-            <div class="flex gap-2"><button onclick="startEx('${ex.id}')" class="btn-3d flex-1 py-2 rounded-xl bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white font-black text-sm">${my?"🔄 Thi lại":"⚡ Vào thi"}</button>${my?`<button onclick="openExReview('${my.id}')" class="btn-3d px-3 py-2 rounded-xl bg-emerald-500 text-white font-black text-xs">🔍 Xem bài</button>`:""}</div></div>`;
+            <div class="text-xs font-bold text-slate-500">📋 ${(ex.questions||[]).length} câu • 🛡️ Max ${ex.maxViolations||3} lần thoát • <span class="${info.locked?"text-rose-600":"text-violet-700"}">${limTxt}</span></div>
+            ${top3.length?`<div class="bg-amber-50 rounded-xl p-2 border border-amber-200 text-xs mt-2">${top3.map((s,i)=>`<div class="flex justify-between font-bold"><span>${["🥇","🥈","🥉"][i]} ${esc(s.studentName)}</span><span>${s.totalScore??s.autoScore??0}đ</span></div>`).join("")}</div>`:""}</div>
+            <div class="flex gap-2">${startBtn}${my?`<button onclick="openExReview('${my.id}')" class="btn-3d px-3 py-2 rounded-xl bg-emerald-500 text-white font-black text-xs">🔍 Xem bài</button>`:""}</div></div>`;
         }).join("")}</div>` : `<div class="card p-8 text-center font-bold text-slate-500">Chưa có đề thi nào.</div>`;
       } else if (S.sTab==="chat") html = chatHTML(gradeId, false);
       else {
-        const myEx = S.examSubs.filter(s=>s.gradeId===gradeId && s.studentName.toLowerCase()===name.toLowerCase()).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-        const myHw = S.hwSubs.filter(s=>s.gradeId===gradeId && s.studentName.toLowerCase()===name.toLowerCase()).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+        const myEx = S.examSubs.filter(s=>s.gradeId===gradeId && isMySub(s)).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+        const myHw = S.hwSubs.filter(s=>s.gradeId===gradeId && isMySub(s)).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
         html = `<div class="space-y-4">
           <h3 class="font-black text-violet-900">🏆 Kết quả Đề thi (${myEx.length})</h3>
           ${myEx.length ? myEx.map(s=>{ const ex=S.exams.find(e=>e.id===s.examId), hasR=Object.keys(s.editedEssayImages||{}).length>0;
-            return `<div class="card p-4 flex flex-wrap justify-between items-center gap-2"><div><div class="font-black">${esc(ex?.title||"Đề thi")}</div><div class="text-xs text-slate-500 font-bold">Tự chấm: ${s.autoScore??0}đ • Tự luận: ${s.essayScore!=null?s.essayScore+"đ":"Chờ chấm"} ${hasR?"• ✏️ Có bút đỏ":""}</div>${s.feedback?`<div class="text-xs text-violet-700 font-bold mt-1">👨‍🏫 ${esc(s.feedback)}</div>`:""}</div><div class="flex items-center gap-3"><span class="text-xl font-black text-emerald-700">${s.totalScore??s.autoScore??0}đ</span><button onclick="openExReview('${s.id}')" class="btn-3d px-3 py-1.5 rounded-xl bg-violet-600 text-white font-black text-xs">🔍 Xem chi tiết & Đáp án</button></div></div>`;
+            return `<div class="card p-4 flex flex-wrap justify-between items-center gap-2"><div><div class="font-black">${esc(ex?.title||"Đề thi")} ${s.attemptNo?`<span class="ml-1 px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 text-[11px]">Lần ${s.attemptNo}</span>`:""}</div><div class="text-xs text-slate-500 font-bold">Tự chấm: ${s.autoScore??0}đ • Tự luận: ${s.essayScore!=null?s.essayScore+"đ":"Chờ chấm"} ${hasR?"• ✏️ Có bút đỏ":""} • ${fmtT(s.createdAt)}</div>${s.feedback?`<div class="text-xs text-violet-700 font-bold mt-1">👨‍🏫 ${esc(s.feedback)}</div>`:""}</div><div class="flex items-center gap-3"><span class="text-xl font-black text-emerald-700">${s.totalScore??s.autoScore??0}đ</span><button onclick="openExReview('${s.id}')" class="btn-3d px-3 py-1.5 rounded-xl bg-violet-600 text-white font-black text-xs">🔍 Xem chi tiết & Đáp án</button></div></div>`;
           }).join("") : `<div class="text-xs text-slate-500 font-bold">Chưa có kết quả thi.</div>`}
           <h3 class="font-black text-violet-900 pt-2">📝 Kết quả Bài tập (${myHw.length})</h3>
           ${myHw.length ? myHw.map(s=>{ const hw=S.homeworks.find(h=>h.id===s.hwId), imgs=(s.images||[]).map((u,i)=>({u:s.editedImages?.[i]||u,e:!!s.editedImages?.[i]}));
@@ -1067,9 +1416,15 @@
 
     window.openHwSub = hwId => {
       const hw = S.homeworks.find(h=>h.id===hwId); if (!hw) return;
-      const ex = S.hwSubs.find(s=>s.hwId===hwId && s.studentName.toLowerCase()===S.student.name.toLowerCase());
+      const info = getHwLimitInfo(hw);
+      if (info.locked) return toast(`Em đã hết lượt nộp bài tập này (${info.used}/${info.max} lượt)! Hãy liên hệ Thầy Sơn nếu cần nộp bổ sung.`, "error");
+      const ex = info.sub;
       S.hwBuf = ex ? [...(ex.images||[])] : [];
+      const limNotice = info.max > 0
+        ? `<div class="p-2.5 rounded-xl ${info.used+1>=info.max?"bg-rose-50 border border-rose-200 text-rose-800":"bg-sky-50 border border-sky-200 text-sky-900"} text-xs font-black">🔁 Đây là lần nộp thứ <b>${info.used+1}/${info.max}</b>${info.used+1>=info.max?" (lượt nộp cuối cùng — kiểm tra kỹ trước khi bấm Nộp bài!)":""}.</div>`
+        : "";
       openModal(`📝 Nộp bài: ${esc(hw.title)}`, `<div class="space-y-3">
+        ${limNotice}
         <div class="p-3 rounded-xl bg-violet-50 border text-sm whitespace-pre-wrap">${esc(hw.desc||"")}</div>
         ${(hw.attachments||[]).length?`<div class="flex flex-wrap gap-2">${hw.attachments.map(s=>`<img src="${s}" onclick="zoomImg(this.src)" class="max-h-40 rounded-xl border cursor-zoom-in" />`).join("")}</div>`:""}
         <div><label class="block text-xs font-black text-violet-900 mb-1">1️⃣ Gõ câu trả lời (không bắt buộc chụp ảnh):</label>${mathBar("hw-st-t","hw-st-p")}<textarea id="hw-st-t" rows="4" oninput="updMathPv('hw-st-t','hw-st-p')" class="w-full p-2.5 rounded-xl border-2 border-purple-200 text-sm">${esc(ex?.textAnswer||"")}</textarea><div id="hw-st-p" class="mt-1 p-2 rounded-xl bg-slate-50 border text-sm min-h-[30px]"></div></div>
@@ -1098,16 +1453,26 @@
     window.remHwB = i => { S.hwBuf.splice(i,1); renHwB(); };
     function renHwB() { const b=$("hw-il"); if(b) b.innerHTML = S.hwBuf.length ? S.hwBuf.map((s,i)=>`<div class="relative"><img src="${s}" class="w-20 h-20 object-cover rounded-xl border" /><button onclick="remHwB(${i})" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-500 text-white text-[10px]">✕</button></div>`).join("") : `<div class="text-xs text-slate-400 m-auto">Chưa có ảnh (có thể nhấn Ctrl+V hoặc nút 📋 Dán ảnh)</div>`; }
     window.subHw = async hwId => {
+      const hw = S.homeworks.find(h=>h.id===hwId); if (!hw) return;
+      const info = getHwLimitInfo(hw);
+      if (info.locked) return toast(`Em đã hết lượt nộp bài tập này (${info.used}/${info.max})!`, "error");
       const t = $("hw-st-t").value.trim(); if (!t && !S.hwBuf.length) return toast("Gõ trả lời hoặc thêm ít nhất 1 ảnh!","warn");
-      const ex = S.hwSubs.find(s=>s.hwId===hwId && s.studentName.toLowerCase()===S.student.name.toLowerCase());
-      await dbSave("hwSubs", ex?.id||uid("hws"), { hwId, gradeId:S.student.gradeId, studentName:S.student.name, mascot:S.student.mascot, textAnswer:t, images:[...S.hwBuf], editedImages:ex?.editedImages||{}, score:ex?.score??null, feedback:ex?.feedback||"", sticker:ex?.sticker||"", createdAt:Date.now() });
-      closeModal(); if(typeof confetti==="function") confetti({particleCount:60,spread:60}); toast("Nộp bài thành công!","success");
+      const ex = info.sub;
+      const nextAttempt = info.used + 1;
+      await dbSave("hwSubs", ex?.id||uid("hws"), { hwId, gradeId:S.student.gradeId, studentId:S.student.id||"", studentUsername:S.student.username||"", studentName:S.student.name, mascot:S.student.mascot, textAnswer:t, images:[...S.hwBuf], editedImages:ex?.editedImages||{}, score:ex?.score??null, feedback:ex?.feedback||"", sticker:ex?.sticker||"", attemptCount:nextAttempt, createdAt:Date.now() });
+      closeModal(); if(typeof confetti==="function") confetti({particleCount:60,spread:60}); toast(info.max>0 ? `Nộp bài thành công (lượt ${nextAttempt}/${info.max})!` : "Nộp bài thành công!","success");
     };
 
     const fmtC = s => `${String(Math.floor(Math.max(0,s)/60)).padStart(2,"0")}:${String(Math.max(0,s)%60).padStart(2,"0")}`;
-    window.startEx = id => {
+    window.startEx = async id => {
       const ex = S.exams.find(e=>e.id===id); if (!ex) return;
-      S.ex=ex; S.exAns={}; S.exImgs={}; S.exViols=[]; S.exAway=null; S.exLastWarn=0; S.exGrace=false; S.exLeft=(+ex.duration||15)*60; S.view="exam_taking";
+      const info = getExLimitInfo(ex);
+      if (info.locked) return toast(`Em đã dùng hết ${info.used}/${info.max} lượt thi của đề này! Liên hệ Thầy Sơn nếu cần cấp thêm lượt.`, "error");
+      if (info.max > 0) {
+        const ok = await confirmBox("Bắt đầu làm bài kiểm tra?", `Đề "${ex.title}" giới hạn ${info.max} lượt thi. Đây là lượt thứ ${info.used + 1}/${info.max} của em (thời gian ${ex.duration} phút). Em đã sẵn sàng chưa?`, "⚡");
+        if (!ok) return;
+      }
+      S.ex=ex; S.exAns={}; S.exImgs={}; S.exViols=[]; S.exAway=null; S.exLastWarn=0; S.exGrace=false; S.exSubmitting=false; S.exLeft=(+ex.duration||15)*60; S.view="exam_taking";
       document.documentElement.requestFullscreen?.().catch(()=>{});
       document.addEventListener("visibilitychange", visH); window.addEventListener("blur", blurH); window.addEventListener("focus", retH);
       clearInterval(S.exTimer);
@@ -1157,13 +1522,18 @@
     window.hExF = async (qid,fs) => { const a=[]; for(const f of Array.from(fs||[])) a.push(await compressImg(f)); addExI(qid,a); };
     window.cfEndEx = async () => { if(await confirmBox("Nộp bài thi?","Em chắc chắn muốn nộp bài ngay?","🚀")) endEx("Học sinh tự nộp"); };
     async function endEx(reason) {
+      if (S.exSubmitting || !S.ex) return;
+      S.exSubmitting = true;
       clearInterval(S.exTimer); clearInterval(S.exGraceInt); stopAC();
       if (document.fullscreenElement) document.exitFullscreen?.().catch(()=>{});
       const ex = S.exams.find(e=>e.id===S.ex?.id) || S.ex;
+      const info = getExLimitInfo(ex);
       const { autoScore, det } = gradeObj(ex, S.exAns), hasE = (ex.questions||[]).some(q=>q.type==="essay"), sid = uid("exs");
-      await dbSave("examSubs", sid, { examId:ex.id, gradeId:S.student.gradeId, studentName:S.student.name, mascot:S.student.mascot, answers:S.exAns, essayImages:S.exImgs, editedEssayImages:{}, autoScore, essayScore:hasE?null:0, totalScore:autoScore, detailScores:det, violations:S.exViols, submitReason:reason, createdAt:Date.now() });
+      try {
+        await dbSave("examSubs", sid, { examId:ex.id, gradeId:S.student.gradeId, studentId:S.student.id||"", studentUsername:S.student.username||"", studentName:S.student.name, mascot:S.student.mascot, answers:S.exAns, essayImages:S.exImgs, editedEssayImages:{}, autoScore, essayScore:hasE?null:0, totalScore:autoScore, detailScores:det, violations:S.exViols, submitReason:reason, attemptNo:info.used+1, createdAt:Date.now() });
+      } finally { S.exSubmitting = false; }
       S.ex=null; S.view="student"; S.sTab="scores"; if(typeof confetti==="function") confetti({particleCount:80,spread:70});
-      toast(`Đã nộp! Tự chấm: ${autoScore}đ`,"success"); render(); setTimeout(()=>openExReview(sid), 250);
+      toast(`Đã nộp (Lần ${info.used+1})! Tự chấm: ${autoScore}đ`,"success"); render(); setTimeout(()=>openExReview(sid), 250);
     }
 
     function chatHTML(gid, isT) {
@@ -1172,14 +1542,14 @@
       return `<div class="card overflow-hidden flex flex-col h-[68vh]">
         <div class="px-4 py-2.5 bg-violet-50 border-b flex justify-between items-center"><div><div class="font-black text-violet-950">💬 Chat ${esc(g.name)}</div><div class="text-xs font-bold text-slate-500">${lk?"🔒 Đang khóa":"🟢 Đang mở"}</div></div>${isT?`<button onclick="togChatLk('${g.id}')" class="btn-3d px-3 py-1 rounded-xl text-xs font-black text-white ${lk?"bg-emerald-500":"bg-amber-500"}">${lk?"🔓 Mở":"🔒 Khóa"}</button>`:""}</div>
         ${pins.length?`<div class="px-4 py-1.5 bg-amber-50 border-b text-xs">${pins.map(p=>`<div class="flex justify-between gap-2"><span class="font-extrabold text-amber-900">📌 ${esc(p.text)}</span>${isT?`<button onclick="pinMsg('${p.id}')" class="underline">Bỏ</button>`:""}</div>`).join("")}</div>`:""}
-        <div id="ch-box" class="flex-1 overflow-y-auto c-scroll p-3 space-y-2.5 bg-slate-50/50">${ms.map(m=>{ const mine=isT?m.isTeacher:(!m.isTeacher&&m.sender===S.student?.name);
+        <div id="ch-box" class="flex-1 overflow-y-auto c-scroll p-3 space-y-2.5 bg-slate-50/50">${ms.map(m=>{ const mine=isT?m.isTeacher:(!m.isTeacher&&(m.studentId?m.studentId===S.student?.id:m.sender===S.student?.name));
           return `<div class="flex flex-col ${mine?"items-end":"items-start"}"><div class="text-[11px] font-bold text-slate-500">${m.isTeacher?"👨‍🏫 Thầy Sơn":`${esc(m.mascot||"")} ${esc(m.sender)}`} • ${fmtT(m.createdAt)}</div>
             <div class="max-w-[82%] px-3 py-2 rounded-2xl text-sm font-semibold whitespace-pre-wrap ${m.isTeacher?"bg-violet-600 text-white":mine?"bg-sky-500 text-white":"bg-white border"}">${esc(m.text)}</div>
             ${isT?`<div class="flex gap-2 text-[11px] font-bold"><button onclick="pinMsg('${m.id}')" class="text-amber-600">${m.pinned?"Bỏ ghim":"📌 Ghim"}</button><button onclick="delMsg('${m.id}')" class="text-rose-600">🗑️</button></div>`:""}</div>`;
         }).join("")}</div>
         <form onsubmit="sendMsg(event,'${gid}',${isT})" class="p-2.5 bg-white border-t flex gap-2"><input id="ch-inp" ${!isT&&lk?"disabled":""} placeholder="${!isT&&lk?"Đang khóa chat...":"Nhập tin nhắn..."}" class="flex-1 px-3 py-2 rounded-xl border-2 border-purple-200 text-sm font-bold" /><button ${!isT&&lk?"disabled":""} class="btn-3d px-4 py-2 rounded-xl bg-violet-600 text-white font-black text-sm">Gửi</button></form></div>`;
     }
-    window.sendMsg = async (e,gid,isT) => { e.preventDefault(); const t=$("ch-inp").value.trim(); if(!t) return; $("ch-inp").value=""; await dbSave("chat",uid("m"),{gradeId:gid,isTeacher:isT,sender:isT?"Thầy Sơn":S.student.name,mascot:isT?"👨‍🏫":S.student.mascot,text:t,pinned:false,createdAt:Date.now()}); setTimeout(()=>{const b=$("ch-box");if(b)b.scrollTop=b.scrollHeight;},50); };
+    window.sendMsg = async (e,gid,isT) => { e.preventDefault(); const t=$("ch-inp").value.trim(); if(!t) return; $("ch-inp").value=""; await dbSave("chat",uid("m"),{gradeId:gid,isTeacher:isT,studentId:isT?"":(S.student.id||""),sender:isT?"Thầy Sơn":S.student.name,mascot:isT?"👨‍🏫":S.student.mascot,text:t,pinned:false,createdAt:Date.now()}); setTimeout(()=>{const b=$("ch-box");if(b)b.scrollTop=b.scrollHeight;},50); };
     window.pinMsg = async id => { const m=S.chat.find(x=>x.id===id); if(m) await dbSave("chat",id,{...m,pinned:!m.pinned}); };
     window.delMsg = async id => { if(await confirmBox("Xóa tin nhắn?","Xóa tin nhắn này?","🗑️")) await dbDel("chat",id); };
     window.togChatLk = async gid => { const g=S.grades.find(x=>x.id===gid); if(g) await dbSave("grades",gid,{...g,chatLocked:!g.chatLocked}); };
@@ -1188,8 +1558,8 @@
     // 9. CỔNG GIÁO VIÊN (BÀI TẬP | ĐỀ THI + CTRL+V & NÚT DÁN ẢNH | CHAT | KHỐI | AI)
     // =========================================================================
     function renderTeacher(root) {
-      const tabs = [["hw","📝 Bài tập"],["exam","🏆 Đề thi"],["chat","💬 Chat"],["grades","🔐 Khối & Mã"],["settings","⚙️ Cài đặt & AI"]];
-      const b = S.tTab==="hw"?tHwHTML():S.tTab==="exam"?tExHTML():S.tTab==="chat"?tChatHTML():S.tTab==="grades"?tGrHTML():tSetHTML();
+      const tabs = [["hw","📝 Bài tập"],["exam","🏆 Đề thi"],["students",`👩‍🎓 Học sinh (${S.students.length})`],["chat","💬 Chat"],["grades","🔐 Khối & Mã"],["settings","⚙️ Cài đặt & AI"]];
+      const b = S.tTab==="hw"?tHwHTML():S.tTab==="exam"?tExHTML():S.tTab==="students"?tStuHTML():S.tTab==="chat"?tChatHTML():S.tTab==="grades"?tGrHTML():tSetHTML();
       root.innerHTML = `<div class="flex flex-wrap gap-2 mb-4">${tabs.map(([id,l])=>`<button onclick="S.tTab='${id}';render()" class="btn-3d px-3.5 py-2 rounded-2xl font-black text-sm ${S.tTab===id?"bg-violet-600 text-white":"bg-white border border-purple-200"}">${l}</button>`).join("")}</div>${b}`;
     }
 
@@ -1198,10 +1568,14 @@
       return `<div class="flex justify-between items-center mb-3"><h2 class="text-lg font-black text-violet-950">📝 Bài tập & Chấm ảnh</h2><button onclick="openHwForm()" class="btn-3d px-4 py-2 rounded-xl bg-violet-600 text-white font-black text-sm">+ Giao bài tập</button></div>
         <div class="space-y-3">${ls.length ? ls.map(hw=>{
           const g=S.grades.find(x=>x.id===hw.gradeId), subs=S.hwSubs.filter(s=>s.hwId===hw.id).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+          const bm = Number(hw.maxAttempts) || 0;
           return `<div class="card p-4"><div class="flex flex-wrap justify-between items-start gap-2 mb-2">
-            <div><span class="px-2 py-0.5 rounded bg-fuchsia-100 text-fuchsia-800 font-black text-xs">${esc(g?.name||"")}</span> <span class="text-xs font-bold text-slate-400">${(hw.attachments||[]).length?`🖼️ ${hw.attachments.length} ảnh đề`:""}</span><h3 class="font-black text-base mt-1">${esc(hw.title)}</h3></div>
+            <div><span class="px-2 py-0.5 rounded bg-fuchsia-100 text-fuchsia-800 font-black text-xs">${esc(g?.name||"")}</span> <span class="px-2 py-0.5 rounded bg-sky-50 text-sky-800 font-black text-xs">🔁 ${bm>0?`Tối đa ${bm} lần`:"Không giới hạn"}</span> <span class="text-xs font-bold text-slate-400">${(hw.attachments||[]).length?`🖼️ ${hw.attachments.length} ảnh đề`:""}</span><h3 class="font-black text-base mt-1">${esc(hw.title)}</h3></div>
             <div class="flex gap-1.5"><button onclick="openHwForm('${hw.id}')" class="px-2.5 py-1 rounded-xl bg-violet-50 text-violet-700 font-black text-xs">✏️ Sửa & Barem</button><button onclick="delHw('${hw.id}')" class="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 font-black text-xs">🗑️</button></div></div>
-            ${subs.length?`<div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead class="text-xs text-slate-500 border-b"><tr><th class="py-1.5">Học sinh</th><th>Nộp</th><th>Điểm</th><th class="text-right">Thao tác</th></tr></thead><tbody class="divide-y">${subs.map(s=>`<tr><td class="py-2 font-extrabold">${esc(s.mascot||"")} ${esc(s.studentName)}</td><td class="text-xs">${s.textAnswer?"✍️ ":""}${(s.images||[]).length?`🖼️${s.images.length}`:""}</td><td>${s.score!=null?`<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-xs">${s.score}đ</span>`:`<span class="text-xs text-amber-600 font-bold">Chờ</span>`}</td><td class="text-right space-x-1"><button onclick="openGrade('${s.id}',false)" class="px-2.5 py-1 rounded-lg bg-violet-600 text-white font-black text-xs">✏️ Chấm</button><button onclick="exportPDF('${s.id}',false)" class="px-2.5 py-1 rounded-lg bg-rose-500 text-white font-black text-xs">📄 PDF</button></td></tr>`).join("")}</tbody></table></div>`:`<div class="text-xs text-slate-400 italic">Chưa có bài nộp.</div>`}</div>`;
+            ${subs.length?`<div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead class="text-xs text-slate-500 border-b"><tr><th class="py-1.5">Học sinh</th><th>Nộp</th><th>Lượt</th><th>Điểm</th><th class="text-right">Thao tác</th></tr></thead><tbody class="divide-y">${subs.map(s=>{
+              const sk = getSubStuKey(s), used = Math.max(1, Number(s.attemptCount)||1), exA = Number(hw.extraAttempts?.[sk])||0, effMax = bm>0 ? bm+exA : 0;
+              return `<tr><td class="py-2 font-extrabold">${esc(s.mascot||"")} ${esc(s.studentName)}</td><td class="text-xs">${s.textAnswer?"✍️ ":""}${(s.images||[]).length?`🖼️${s.images.length}`:""}</td><td class="text-xs font-bold ${effMax&&used>=effMax?"text-rose-600":"text-slate-600"}">${effMax?`${used}/${effMax}`:`${used} lần`}</td><td>${s.score!=null?`<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-xs">${s.score}đ</span>`:`<span class="text-xs text-amber-600 font-bold">Chờ</span>`}</td><td class="text-right space-x-1 whitespace-nowrap">${bm>0?`<button onclick="grantHwAttempt('${hw.id}','${s.id}')" class="px-2 py-1 rounded-lg bg-sky-100 text-sky-800 font-black text-xs" title="Cấp thêm 1 lượt nộp cho học sinh này">➕ +1 lượt</button>`:""}<button onclick="openGrade('${s.id}',false)" class="px-2.5 py-1 rounded-lg bg-violet-600 text-white font-black text-xs">✏️ Chấm</button><button onclick="exportPDF('${s.id}',false)" class="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-xs">📄 PDF</button><button onclick="delHwSub('${s.id}')" class="px-2 py-1 rounded-lg bg-slate-100 text-rose-600 font-black text-xs" title="Xóa bài nộp">🗑️</button></td></tr>`;
+            }).join("")}</tbody></table></div>`:`<div class="text-xs text-slate-400 italic">Chưa có bài nộp.</div>`}</div>`;
         }).join("") : `<div class="card p-8 text-center font-bold text-slate-500">Chưa có bài tập nào.</div>`}</div>`;
     }
 
@@ -1210,10 +1584,11 @@
       S.editHwId = hwId; const hw = hwId ? S.homeworks.find(x=>x.id===hwId) : null;
       S.hwFormImgs = hw ? [...(hw.attachments||[])] : [];
       openModal(hw ? "✏️ Sửa bài tập & Barem" : "📝 Giao bài tập (Word + Ảnh/PDF + Barem AI)", `<form onsubmit="saveHw(event)" class="space-y-3" onpaste="pasteHwFormImg(event)">
-        <div class="grid sm:grid-cols-3 gap-2.5">
+        <div class="grid sm:grid-cols-4 gap-2.5">
           <div><label class="block text-xs font-black mb-1">Khối</label><select id="hw-g" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm">${S.grades.map(g=>`<option value="${g.id}" ${hw?.gradeId===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></div>
           <div><label class="block text-xs font-black mb-1">Tiêu đề *</label><input id="hw-t" required value="${esc(hw?.title||"")}" placeholder="VD: BTVN Tuần 5" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
           <div><label class="block text-xs font-black mb-1">Hạn nộp</label><input id="hw-due" value="${esc(hw?.due||"")}" placeholder="VD: 20h Thứ 6" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
+          <div><label class="block text-xs font-black mb-1" title="Nhập 0 để không giới hạn số lần nộp">Số lần nộp (0=KGH)</label><input id="hw-ma" type="number" min="0" value="${hw?(hw.maxAttempts??0):1}" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
         </div>
         <div id="hw-ai-st" class="hidden"></div>
         <div tabindex="0" class="p-3 rounded-2xl bg-violet-50 border-2 border-violet-200 focus:border-violet-500 outline-none space-y-2">
@@ -1289,30 +1664,46 @@
     window.aiGenHwBarem = async () => {
       const desc = $("hw-d").value.trim(); if (!desc && !S.hwFormImgs.length) return toast("Nhập đề hoặc thêm ảnh đề trước!","warn");
       setBoxSt("hw-ai-st","load","✨ AI đang giải bài & lập Barem thang 10...");
-      try { const r=await callGemini(`Giải chi tiết bài tập THCS sau và lập Barem chấm điểm thang 10 (dùng $...$ cho công thức):\n${desc}`, S.hwFormImgs.slice(0,4).map(urlToB64), false); $("hw-k").value=fixBrokenLatex(r.trim()); setBoxSt("hw-ai-st","ok","✅ AI đã tạo xong Barem thang 10!"); }
+      try { const r=await callGemini(`Giải chi tiết bài tập THCS sau và lập Barem chấm điểm thang 10 (dùng $...$ cho công thức):\n${desc}`, (await Promise.all(S.hwFormImgs.slice(0,4).map(imgToB64))).filter(Boolean), false); $("hw-k").value=fixBrokenLatex(r.trim()); setBoxSt("hw-ai-st","ok","✅ AI đã tạo xong Barem thang 10!"); }
       catch(e){ setBoxSt("hw-ai-st","err","❌ "+esc(e.message)); }
     };
     window.saveHw = async e => {
       e.preventDefault(); const id = S.editHwId || uid("hw"), old = S.homeworks.find(x=>x.id===id);
-      await dbSave("homeworks", id, { gradeId:$("hw-g").value, title:$("hw-t").value.trim(), due:$("hw-due").value.trim(), desc:$("hw-d").value.trim(), answerKey:$("hw-k").value.trim(), attachments:[...S.hwFormImgs], showAnswers:$("hw-sh").checked, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() });
+      const maxAttempts = Math.max(0, parseInt($("hw-ma").value, 10) || 0);
+      await dbSave("homeworks", id, { gradeId:$("hw-g").value, title:$("hw-t").value.trim(), due:$("hw-due").value.trim(), maxAttempts, extraAttempts:old?.extraAttempts||{}, desc:$("hw-d").value.trim(), answerKey:$("hw-k").value.trim(), attachments:[...S.hwFormImgs], showAnswers:$("hw-sh").checked, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() });
       closeModal(); toast("Đã lưu bài tập!","success");
     };
     window.delHw = async id => { if(!(await confirmBox("Xóa bài tập?","Xóa cả các bài nộp?","🗑️"))) return; for(const s of S.hwSubs.filter(x=>x.hwId===id)) await dbDel("hwSubs",s.id); await dbDel("homeworks",id); };
+    window.grantHwAttempt = async (hwId, subId) => {
+      const hw = S.homeworks.find(x=>x.id===hwId), sub = S.hwSubs.find(x=>x.id===subId); if (!hw || !sub) return;
+      const k = getSubStuKey(sub); if (!k) return;
+      const extra = { ...(hw.extraAttempts || {}), [k]: (Number(hw.extraAttempts?.[k]) || 0) + 1 };
+      await dbSave("homeworks", hwId, { ...hw, extraAttempts: extra, updatedAt: Date.now() });
+      toast(`Đã cấp thêm +1 lượt nộp cho ${sub.studentName}!`, "success");
+    };
+    window.delHwSub = async sid => {
+      if (!(await confirmBox("Xóa bài nộp?", "Xóa bài nộp này của học sinh (học sinh có thể nộp lại từ đầu)?", "🗑️"))) return;
+      await dbDel("hwSubs", sid); toast("Đã xóa bài nộp.", "info");
+    };
 
     function tExHTML() {
       const ls = [...S.exams].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-      return `<div class="flex justify-between items-center mb-3"><h2 class="text-lg font-black text-violet-950">🏆Đề thi</h2><button onclick="openExB()" class="btn-3d px-4 py-2 rounded-xl bg-fuchsia-600 text-white font-black text-sm">+ Tạo đề thi</button></div>
+      return `<div class="flex justify-between items-center mb-3"><h2 class="text-lg font-black text-violet-950">🏆 Đề thi</h2><button onclick="openExB()" class="btn-3d px-4 py-2 rounded-xl bg-fuchsia-600 text-white font-black text-sm">+ Tạo đề thi</button></div>
         <div class="space-y-3">${ls.length ? ls.map(ex=>{
           const g=S.grades.find(x=>x.id===ex.gradeId), subs=S.examSubs.filter(s=>s.examId===ex.id).sort((a,b)=>(b.totalScore??b.autoScore??0)-(a.totalScore??a.autoScore??0));
+          const bm = Number(ex.maxAttempts) || 0;
           return `<div class="card p-4"><div class="flex flex-wrap justify-between items-start gap-2 mb-2">
-            <div><span class="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-black text-xs">${esc(g?.name||"")}</span><h3 class="font-black text-base mt-1">${esc(ex.title)}</h3><div class="text-xs font-bold text-slate-500">📋 ${(ex.questions||[]).length} câu • ⏱ ${ex.duration}p</div></div>
+            <div><span class="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-black text-xs">${esc(g?.name||"")}</span> <span class="px-2 py-0.5 rounded bg-violet-100 text-violet-800 font-black text-xs">🔁 ${bm>0?`Tối đa ${bm} lần`:"Không giới hạn"}</span><h3 class="font-black text-base mt-1">${esc(ex.title)}</h3><div class="text-xs font-bold text-slate-500">📋 ${(ex.questions||[]).length} câu • ⏱ ${ex.duration}p • 🛡️ Max ${ex.maxViolations||3} lần thoát</div></div>
             <div class="flex flex-wrap gap-1.5">
               <button onclick="openExB('${ex.id}')" class="px-2.5 py-1 rounded-xl bg-violet-50 text-violet-700 font-black text-xs">✏️ Sửa & Barem</button>
               ${subs.length?`<button onclick="regradeExam('${ex.id}')" class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900 font-black text-xs">🔄 Chấm lại</button>`:""}
               <button onclick="expXlsx('${ex.id}')" class="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 font-black text-xs">📊 Excel</button>
               <button onclick="delEx('${ex.id}')" class="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 font-black text-xs">🗑️</button>
             </div></div>
-            ${subs.length?`<div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead class="text-xs text-slate-500 border-b"><tr><th class="py-1.5">Học sinh</th><th>Tự chấm</th><th>Tổng</th><th>Vi phạm</th><th class="text-right">Thao tác</th></tr></thead><tbody class="divide-y">${subs.map(s=>`<tr><td class="py-2 font-extrabold">${esc(s.mascot||"")} ${esc(s.studentName)}</td><td class="font-bold text-sky-700">${s.autoScore??0}</td><td class="font-black text-emerald-700">${s.totalScore??s.autoScore??0}</td><td><button onclick="viewViols('${s.id}')" class="px-2 py-0.5 rounded text-xs font-black ${(s.violations||[]).length?"bg-rose-100 text-rose-700":"bg-emerald-50 text-emerald-700"}">${(s.violations||[]).length} lần</button></td><td class="text-right space-x-1"><button onclick="openGrade('${s.id}',true)" class="px-2 py-1 rounded-lg bg-violet-600 text-white font-black text-xs">✏️ Chấm TL</button><button onclick="openExReview('${s.id}')" class="px-2 py-1 rounded-lg bg-sky-500 text-white font-black text-xs">🔍</button><button onclick="exportPDF('${s.id}',true)" class="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-xs">📄</button></td></tr>`).join("")}</tbody></table></div>`:`<div class="text-xs text-slate-400 italic">Chưa có học sinh thi.</div>`}</div>`;
+            ${subs.length?`<div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead class="text-xs text-slate-500 border-b"><tr><th class="py-1.5">Học sinh</th><th>Lần</th><th>Tự chấm</th><th>Tổng</th><th>Vi phạm</th><th class="text-right">Thao tác</th></tr></thead><tbody class="divide-y">${subs.map(s=>{
+              const sk = getSubStuKey(s), used = subs.filter(x=>getSubStuKey(x)===sk).length, exA = Number(ex.extraAttempts?.[sk])||0, effMax = bm>0 ? bm+exA : 0;
+              return `<tr><td class="py-2 font-extrabold">${esc(s.mascot||"")} ${esc(s.studentName)}</td><td class="text-xs font-bold ${effMax&&used>=effMax?"text-rose-600":"text-slate-600"}">${s.attemptNo?`#${s.attemptNo}`:`${used}`}${effMax?` / ${effMax}`:""}</td><td class="font-bold text-sky-700">${s.autoScore??0}</td><td class="font-black text-emerald-700">${s.totalScore??s.autoScore??0}</td><td><button onclick="viewViols('${s.id}')" class="px-2 py-0.5 rounded text-xs font-black ${(s.violations||[]).length?"bg-rose-100 text-rose-700":"bg-emerald-50 text-emerald-700"}">${(s.violations||[]).length} lần</button></td><td class="text-right space-x-1 whitespace-nowrap">${bm>0?`<button onclick="grantExAttempt('${ex.id}','${s.id}')" class="px-2 py-1 rounded-lg bg-sky-100 text-sky-800 font-black text-xs" title="Cấp thêm 1 lượt thi cho học sinh này">➕ +1</button>`:""}<button onclick="openGrade('${s.id}',true)" class="px-2 py-1 rounded-lg bg-violet-600 text-white font-black text-xs">✏️ Chấm TL</button><button onclick="openExReview('${s.id}')" class="px-2 py-1 rounded-lg bg-sky-500 text-white font-black text-xs">🔍</button><button onclick="exportPDF('${s.id}',true)" class="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-xs">📄</button><button onclick="delExSub('${s.id}')" class="px-2 py-1 rounded-lg bg-slate-100 text-rose-600 font-black text-xs" title="Xóa lượt thi này">🗑️</button></td></tr>`;
+            }).join("")}</tbody></table></div>`:`<div class="text-xs text-slate-400 italic">Chưa có học sinh thi.</div>`}</div>`;
         }).join("") : `<div class="card p-8 text-center font-bold text-slate-500">Chưa có đề thi nào.</div>`}</div>`;
     }
 
@@ -1322,12 +1713,13 @@
       const subCnt = exId ? S.examSubs.filter(s=>s.examId===exId).length : 0;
       S.bQs = ex ? JSON.parse(JSON.stringify(ex.questions||[])).map(q=>({...q,images:q.images||[]})) : [];
       openModal(ex?"✏️ Sửa đề thi & Barem":"🏆 Tạo đề thi (Word giữ công thức / Ảnh / PDF + AI)", `<div class="space-y-3.5">
-        <div class="grid sm:grid-cols-4 gap-2.5">
-          <div class="sm:col-span-2"><label class="block text-xs font-black mb-1">Tên đề thi *</label><input id="eb-t" value="${esc(ex?.title||"")}" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
-          <div><label class="block text-xs font-black mb-1">Khối</label><select id="eb-g" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm">${S.grades.map(g=>`<option value="${g.id}" ${ex?.gradeId===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></div>
-          <div class="grid grid-cols-2 gap-1.5">
-            <div><label class="block text-xs font-black mb-1">Phút</label><input id="eb-d" type="number" value="${ex?.duration||45}" class="w-full px-2 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
-            <div><label class="block text-xs font-black mb-1">Thoát</label><input id="eb-v" type="number" value="${ex?.maxViolations||3}" class="w-full px-2 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
+        <div class="grid sm:grid-cols-12 gap-2.5">
+          <div class="sm:col-span-4"><label class="block text-xs font-black mb-1">Tên đề thi *</label><input id="eb-t" value="${esc(ex?.title||"")}" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
+          <div class="sm:col-span-3"><label class="block text-xs font-black mb-1">Khối</label><select id="eb-g" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm">${S.grades.map(g=>`<option value="${g.id}" ${ex?.gradeId===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></div>
+          <div class="sm:col-span-5 grid grid-cols-3 gap-1.5">
+            <div><label class="block text-xs font-black mb-1">Phút</label><input id="eb-d" type="number" min="1" value="${ex?.duration||45}" class="w-full px-2 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
+            <div><label class="block text-xs font-black mb-1">Thoát</label><input id="eb-v" type="number" min="1" value="${ex?.maxViolations||3}" class="w-full px-2 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
+            <div><label class="block text-xs font-black mb-1" title="Nhập 0 nếu không giới hạn số lần thi">Lượt (0=KGH)</label><input id="eb-ma" type="number" min="0" value="${ex?(ex.maxAttempts??0):1}" class="w-full px-2 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
           </div>
         </div>
         <div class="flex flex-wrap gap-4">
@@ -1523,14 +1915,150 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
     window.saveEx = async () => {
       const title=$("eb-t").value.trim(); if(!title||!S.bQs.length) return toast("Nhập tên đề và ít nhất 1 câu!","warn");
       const id = S.editExId || uid("ex"), old = S.exams.find(x=>x.id===id);
-      const examObj = { id, title, gradeId:$("eb-g").value, duration:+$("eb-d").value||45, maxViolations:+$("eb-v").value||3, showAnswers:$("eb-sa").checked, graceMinutes:old?.graceMinutes??5, questions:S.bQs, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() };
+      const maxAttempts = Math.max(0, parseInt($("eb-ma").value, 10) || 0);
+      const examObj = { id, title, gradeId:$("eb-g").value, duration:+$("eb-d").value||45, maxViolations:+$("eb-v").value||3, maxAttempts, extraAttempts:old?.extraAttempts||{}, showAnswers:$("eb-sa").checked, graceMinutes:old?.graceMinutes??5, questions:S.bQs, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() };
       await dbSave("exams", id, examObj);
       let cnt = 0; if ($("eb-rg")?.checked) cnt = await regradeExamSubs(examObj, false);
       closeModal(); toast(cnt ? `Đã lưu đề & chấm lại điểm cho ${cnt} bài đã nộp!` : "Đã lưu & cập nhật đề thi trực tiếp!", "success");
     };
     window.delEx = async id => { if(!(await confirmBox("Xóa đề thi?","Xóa luôn kết quả thi?","🗑️"))) return; for(const s of S.examSubs.filter(x=>x.examId===id)) await dbDel("examSubs",s.id); await dbDel("exams",id); };
+    window.grantExAttempt = async (exId, subId) => {
+      const ex = S.exams.find(x=>x.id===exId), sub = S.examSubs.find(x=>x.id===subId); if (!ex || !sub) return;
+      const k = getSubStuKey(sub); if (!k) return;
+      const extra = { ...(ex.extraAttempts || {}), [k]: (Number(ex.extraAttempts?.[k]) || 0) + 1 };
+      await dbSave("exams", exId, { ...ex, extraAttempts: extra, updatedAt: Date.now() });
+      toast(`Đã cấp thêm +1 lượt thi cho ${sub.studentName}!`, "success");
+    };
+    window.delExSub = async sid => {
+      if (!(await confirmBox("Xóa lượt thi này?", "Xóa bài thi này sẽ hoàn lại 1 lượt thi cho học sinh.", "🗑️"))) return;
+      await dbDel("examSubs", sid); toast("Đã xóa bài thi.", "info");
+    };
     window.viewViols = id => { const s=S.examSubs.find(x=>x.id===id), v=s?.violations||[]; openModal(`🛡️ Vi phạm — ${esc(s?.studentName)}`, v.length?v.map((x,i)=>`<div class="p-2.5 rounded-xl bg-rose-50 border mb-1.5 text-sm flex justify-between font-bold"><span>Lần ${i+1}: ${esc(x.reason)}</span><span>${esc(x.time)} ${x.durationSec?`(${x.durationSec}s)`:""}</span></div>`).join(""):`<div class="text-center font-bold text-emerald-700 p-4">✅ Không vi phạm!</div>`,"max-w-md"); };
     window.expXlsx = id => { if(!window.XLSX) return; const ex=S.exams.find(e=>e.id===id), ws=XLSX.utils.json_to_sheet(S.examSubs.filter(s=>s.examId===id).map((s,i)=>({STT:i+1,"Học sinh":s.studentName,"Tự chấm":s.autoScore??0,"Tự luận":s.essayScore??"","Tổng":s.totalScore??s.autoScore??0,"Vi phạm":(s.violations||[]).length}))); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,"KQ"); XLSX.writeFile(wb,`KQ_${(ex?.title||"Thi").replace(/\s+/g,"_")}.xlsx`); };
+
+    // --- 9.2b Quản lý tài khoản học sinh ---
+    function tStuHTML() {
+      const gs = [...S.grades].sort((a,b)=>(a.name||"").localeCompare(b.name||""));
+      return `<div class="card p-4 sm:p-5 space-y-3.5">
+        <div class="flex flex-wrap justify-between items-center gap-2">
+          <div>
+            <h2 class="text-lg font-black text-violet-950">👩‍🎓 Quản lý Tài khoản Học sinh (${S.students.length})</h2>
+            <p class="text-xs text-slate-500 font-bold">Học sinh tự đăng ký bằng mã khối lớp hoặc thầy tạo nhanh tại đây. Hỗ trợ đặt lại mật khẩu và khóa tài khoản.</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="openTStuM()" class="btn-3d px-3.5 py-1.5 rounded-xl bg-violet-600 text-white font-black text-xs">+ Tạo TK học sinh</button>
+            <button onclick="expStuXlsx()" class="btn-3d px-3 py-1.5 rounded-xl bg-emerald-500 text-white font-black text-xs">📊 Xuất Excel DS</button>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <input id="stu-q" value="${esc(S.stuSearch)}" oninput="S.stuSearch=this.value;renStuRows()" placeholder="🔍 Tìm theo họ tên hoặc tên đăng nhập (hỗ trợ không dấu)..." class="flex-1 min-w-[200px] px-3.5 py-2 rounded-xl border-2 border-purple-200 text-sm font-bold" />
+          <select onchange="S.stuFilterG=this.value;renStuRows()" class="px-3 py-2 rounded-xl border-2 border-purple-200 text-sm font-bold bg-white">
+            <option value="ALL">Tất cả khối lớp</option>
+            ${gs.map(g=>`<option value="${g.id}" ${S.stuFilterG===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead class="text-xs text-slate-500 bg-slate-50 border-y">
+          <tr><th class="py-2 px-2">STT</th><th class="px-2">Họ và tên</th><th class="px-2">Tài khoản</th><th class="px-2">Khối lớp</th><th class="px-2 text-center">Đã nộp</th><th class="px-2 text-center">Trạng thái</th><th class="px-2 text-right">Thao tác</th></tr>
+        </thead><tbody id="stu-tbody" class="divide-y">${buildStuRowsHTML()}</tbody></table></div>
+      </div>`;
+    }
+
+    function buildStuRowsHTML() {
+      const q = normSearch(S.stuSearch);
+      const list = [...S.students]
+        .filter(st => S.stuFilterG === "ALL" || st.gradeId === S.stuFilterG)
+        .filter(st => !q || normSearch(`${st.name} ${st.username}`).includes(q))
+        .sort((a,b) => (a.gradeId||"").localeCompare(b.gradeId||"") || (a.name||"").localeCompare(b.name||""));
+      if (!list.length) return `<tr><td colspan="7" class="py-8 text-center text-slate-400 font-bold text-sm">Chưa có tài khoản học sinh nào khớp bộ lọc.</td></tr>`;
+      return list.map((st, i) => {
+        const g = S.grades.find(x => x.id === st.gradeId);
+        const hwC = S.hwSubs.filter(s => isMySub(s, st)).length;
+        const exC = S.examSubs.filter(s => isMySub(s, st)).length;
+        return `<tr class="hover:bg-violet-50/40">
+          <td class="py-2 px-2 text-xs font-bold text-slate-400">${i+1}</td>
+          <td class="px-2 font-extrabold text-slate-800">${esc(st.mascot||"🐱")} ${esc(st.name)}</td>
+          <td class="px-2 text-xs font-black text-violet-700">@${esc(st.username)}</td>
+          <td class="px-2"><span class="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-800 font-black text-xs">${esc(g?.name || "—")}</span></td>
+          <td class="px-2 text-center text-xs font-bold text-slate-600">📝 ${hwC} • 🏆 ${exC}</td>
+          <td class="px-2 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-black ${st.locked?"bg-rose-100 text-rose-700":"bg-emerald-100 text-emerald-700"}">${st.locked?"🔒 Khóa":"🟢 Hoạt động"}</span></td>
+          <td class="px-2 text-right space-x-1 whitespace-nowrap">
+            <button onclick="openTStuM('${st.id}')" class="px-2 py-1 rounded-lg bg-violet-50 text-violet-700 font-black text-xs" title="Sửa thông tin">✏️</button>
+            <button onclick="openResetStuPw('${st.id}')" class="px-2 py-1 rounded-lg bg-amber-50 text-amber-800 font-black text-xs" title="Đặt lại mật khẩu">🔑 Đổi MK</button>
+            <button onclick="togLockStu('${st.id}')" class="px-2 py-1 rounded-lg ${st.locked?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-700"} font-black text-xs" title="${st.locked?"Mở khóa":"Khóa tài khoản"}">${st.locked?"🔓":"🔒"}</button>
+            <button onclick="delStu('${st.id}')" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 font-black text-xs" title="Xóa tài khoản">🗑️</button>
+          </td>
+        </tr>`;
+      }).join("");
+    }
+    window.renStuRows = () => { const tb = $("stu-tbody"); if (tb) tb.innerHTML = buildStuRowsHTML(); };
+
+    window.openTStuM = (sid = null) => {
+      if (!S.grades.length) return toast("Tạo Khối lớp trước!", "warn");
+      const st = sid ? S.students.find(x => x.id === sid) : null;
+      const gs = [...S.grades].sort((a,b)=>(a.name||"").localeCompare(b.name||""));
+      openModal(st ? `✏️ Sửa tài khoản — ${esc(st.name)}` : "➕ Tạo tài khoản Học sinh", `<form onsubmit="saveTStu(event,'${sid||""}')" class="space-y-3">
+        <div><label class="block text-xs font-black mb-1">Họ và tên *</label><input id="ts-n" required value="${esc(st?.name||"")}" placeholder="VD: Nguyễn Minh Anh" class="w-full px-3.5 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
+        <div class="grid sm:grid-cols-2 gap-2">
+          <div><label class="block text-xs font-black mb-1">Khối lớp *</label><select id="ts-g" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm bg-white">${gs.map(g=>`<option value="${g.id}" ${st?.gradeId===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></div>
+          <div><label class="block text-xs font-black mb-1">Tên đăng nhập *</label><input id="ts-u" required value="${esc(st?.username||"")}" placeholder="VD: minhanh6a" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
+        </div>
+        ${!st ? `<div><label class="block text-xs font-black mb-1">Mật khẩu ban đầu (≥4 ký tự) *</label><input id="ts-p" required minlength="4" value="123456" class="w-full px-3.5 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>` : ""}
+        <button class="btn-3d w-full py-2.5 rounded-2xl bg-violet-600 text-white font-black">💾 Lưu tài khoản</button>
+      </form>`, "max-w-md");
+    };
+    window.saveTStu = async (e, sid) => {
+      e.preventDefault();
+      const name = $("ts-n").value.trim(), gradeId = $("ts-g").value, u = normUser($("ts-u").value);
+      if (!/^[a-z0-9._-]{3,24}$/.test(u)) return toast("Tên đăng nhập 3–24 ký tự không dấu, không khoảng trắng.", "warn");
+      if (S.students.some(x => x.id !== sid && normUser(x.username) === u)) return toast("Tên đăng nhập đã tồn tại!", "error");
+      if (sid) {
+        const old = S.students.find(x => x.id === sid); if (!old) return;
+        await dbSave("students", sid, { ...old, name, gradeId, username: u, updatedAt: Date.now() });
+        toast("Đã cập nhật tài khoản học sinh!", "success");
+      } else {
+        const pw = $("ts-p").value;
+        if (pw.length < 4) return toast("Mật khẩu tối thiểu 4 ký tự!", "warn");
+        await dbSave("students", uid("stu"), { username: u, passHash: sha256(pw), name, gradeId, mascot: MASCOTS[0], locked: false, createdAt: Date.now() });
+        toast(`Đã tạo tài khoản @${u} (MK: ${pw})!`, "success");
+      }
+      closeModal();
+    };
+    window.openResetStuPw = sid => {
+      const st = S.students.find(x => x.id === sid); if (!st) return;
+      openModal(`🔑 Đặt lại mật khẩu — ${esc(st.name)}`, `<form onsubmit="doResetStuPw(event,'${sid}')" class="space-y-3">
+        <p class="text-xs font-bold text-slate-600">Tài khoản: <b>@${esc(st.username)}</b></p>
+        <input id="rs-pw" required minlength="4" value="123456" placeholder="Nhập mật khẩu mới (≥4 ký tự)" class="w-full px-4 py-2.5 rounded-xl border-2 border-amber-300 font-black" />
+        <button class="btn-3d w-full py-2.5 rounded-2xl bg-amber-500 text-white font-black">✅ Đặt lại mật khẩu</button>
+      </form>`, "max-w-sm");
+    };
+    window.doResetStuPw = async (e, sid) => {
+      e.preventDefault();
+      const st = S.students.find(x => x.id === sid); if (!st) return;
+      const np = $("rs-pw").value; if (np.length < 4) return toast("Mật khẩu tối thiểu 4 ký tự!", "warn");
+      await dbSave("students", sid, { ...st, passHash: sha256(np), updatedAt: Date.now() });
+      closeModal(); toast(`Đã đặt lại mật khẩu cho @${st.username} thành "${np}"!`, "success");
+    };
+    window.togLockStu = async sid => {
+      const st = S.students.find(x => x.id === sid); if (!st) return;
+      await dbSave("students", sid, { ...st, locked: !st.locked, updatedAt: Date.now() });
+      toast(st.locked ? `Đã mở khóa @${st.username}` : `Đã tạm khóa @${st.username}`, "info");
+    };
+    window.delStu = async sid => {
+      const st = S.students.find(x => x.id === sid); if (!st) return;
+      if (!(await confirmBox("Xóa tài khoản học sinh?", `Xóa tài khoản @${st.username} (${st.name})? Các bài đã nộp và điểm số cũ vẫn được giữ nguyên.`, "🗑️"))) return;
+      await dbDel("students", sid); toast("Đã xóa tài khoản học sinh.", "info");
+    };
+    window.expStuXlsx = () => {
+      if (!window.XLSX) return toast("Thiếu thư viện Excel.", "error");
+      const rows = [...S.students].sort((a,b)=>(a.gradeId||"").localeCompare(b.gradeId||"")||(a.name||"").localeCompare(b.name||"")).map((st,i)=>{
+        const g = S.grades.find(x=>x.id===st.gradeId);
+        const hws = S.hwSubs.filter(s=>isMySub(s, st)), exs = S.examSubs.filter(s=>isMySub(s, st));
+        return { STT:i+1, "Họ và tên":st.name, "Tên đăng nhập":st.username, "Khối":g?.name||"", "Số BT nộp":hws.length, "Số Đề thi":exs.length, "Trạng thái":st.locked?"Đang khóa":"Hoạt động" };
+      });
+      const ws = XLSX.utils.json_to_sheet(rows), wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "HocSinh");
+      XLSX.writeFile(wb, "DanhSach_TaiKhoan_HocSinh.xlsx");
+    };
 
     function tChatHTML() {
       if(!S.grades.length) return `<div class="card p-6 text-center font-bold text-slate-500">Tạo khối trước.</div>`;
@@ -1544,11 +2072,28 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
     window.openGrM = (gid=null) => { const g=gid?S.grades.find(x=>x.id===gid):null; openModal(g?"✏️ Sửa khối":"➕ Thêm khối",`<form onsubmit="saveGr(event,'${gid||""}')" class="space-y-2.5"><input id="gn" required value="${esc(g?.name||"")}" placeholder="Tên khối *" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold" /><input id="gp" required value="${esc(g?.passcode||"")}" placeholder="Mật mã *" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold" /><div class="grid grid-cols-2 gap-2"><input id="gi" value="${esc(g?.icon||"📚")}" placeholder="Icon" class="px-3 py-2 rounded-xl border-2 border-purple-200" /><input id="gd" value="${esc(g?.desc||"")}" placeholder="Mô tả" class="px-3 py-2 rounded-xl border-2 border-purple-200" /></div><button class="btn-3d w-full py-2.5 rounded-2xl bg-violet-600 text-white font-black">Lưu</button></form>`,"max-w-md"); };
     window.saveGr = async (e,gid) => { e.preventDefault(); const id=gid||uid("gr"), old=S.grades.find(x=>x.id===id); await dbSave("grades",id,{name:$("gn").value.trim(),passcode:$("gp").value.trim(),icon:$("gi").value.trim()||"📚",desc:$("gd").value.trim(),chatLocked:old?.chatLocked||false}); closeModal(); toast("Đã lưu khối!","success"); };
     window.delGr = async id => { if(await confirmBox("Xóa khối?","Xóa khối này?","🗑️")) await dbDel("grades",id); };
-    window.cpZalo = gid => { const g=S.grades.find(x=>x.id===gid); if(g) navigator.clipboard?.writeText(`📢 Lớp học Thầy Sơn — ${g.name}\n🔗 Link: ${location.href.split("?")[0]}\n🔒 Mật mã: ${g.passcode}`).then(()=>toast("Đã copy!","success")); };
+    window.cpZalo = gid => { const g=S.grades.find(x=>x.id===gid); if(g) navigator.clipboard?.writeText(`📢 Lớp học Thầy Sơn — ${g.name}\n🔗 Link: ${location.href.split("?")[0]}\n🔒 Mã lớp để đăng ký tài khoản: ${g.passcode}`).then(()=>toast("Đã copy!","success")); };
 
     function tSetHTML() {
       const ai = getAiCfg();
       return `<div class="grid md:grid-cols-2 gap-4">
+        <div class="card p-5 space-y-2.5 md:col-span-2 border-sky-200 bg-sky-50/40">
+          <div class="flex flex-wrap justify-between items-center gap-2">
+            <h3 class="font-black text-sky-900">☁️ Lưu ảnh không giới hạn 1MB (Cloudinary miễn phí — cấu hình 1 lần cho cả lớp)</h3>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-black ${hasCld()?"bg-emerald-100 text-emerald-800":"bg-amber-100 text-amber-800"}">${hasCld()?"● Đang bật Cloudinary":"● Chưa bật (giới hạn 1MB)"}</span>
+          </div>
+          <div class="grid sm:grid-cols-2 gap-2.5">
+            <input id="cld-n" value="${esc(S.settings.cldName||"")}" placeholder="Cloud Name (VD: dxxxxxxxx)" class="w-full px-3 py-2 rounded-xl border-2 border-sky-200 bg-white font-bold text-sm" />
+            <input id="cld-p" value="${esc(S.settings.cldPreset||"")}" placeholder="Upload Preset chế độ Unsigned (VD: lophoc_thayson)" class="w-full px-3 py-2 rounded-xl border-2 border-sky-200 bg-white font-bold text-sm" />
+          </div>
+          <div id="cld-test-st" class="hidden"></div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="saveCld()" class="btn-3d px-4 py-2 rounded-xl bg-sky-600 text-white font-black text-sm">💾 Lưu Cloudinary</button>
+            <button onclick="testCld()" class="btn-3d px-4 py-2 rounded-xl bg-emerald-600 text-white font-black text-xs">🧪 Kiểm tra tải ảnh</button>
+            ${hasCld()?`<button onclick="clearCld()" class="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 font-black text-xs">Tắt Cloudinary</button>`:""}
+          </div>
+        </div>
+
         <div class="card p-5 space-y-2.5"><h3 class="font-black text-indigo-900">🤖 Cấu hình AI riêng (chỉ lưu máy thầy)</h3>
           <input id="ai-k" type="password" value="${esc(ai.key)}" placeholder="Gemini API Key (AIza...)" class="w-full px-3 py-2 rounded-xl border-2 border-indigo-200 font-bold text-sm" />
           <input id="ai-m" value="${esc(ai.model)}" placeholder="gemini-4-hydrogen" class="w-full px-3 py-2 rounded-xl border-2 border-indigo-200 font-bold text-sm" />
@@ -1558,9 +2103,35 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
             <button onclick="testAiConn()" class="btn-3d px-3 py-2 rounded-xl bg-emerald-600 text-white font-black text-xs">🧪 Kiểm tra AI</button>
             <button onclick="localStorage.removeItem('lhts_gemini_key');render()" class="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 font-black text-xs">Xóa</button>
           </div></div>
+
         <div class="card p-5 space-y-2.5"><h3 class="font-black text-violet-900">🔑 Đổi đăng nhập Giáo viên</h3>
-          <form onsubmit="chCred(event)" class="space-y-2"><input id="co" type="password" required placeholder="Mật khẩu hiện tại" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 text-sm" /><input id="cu" value="${esc(S.settings.username)}" required placeholder="Tài khoản mới" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 text-sm" /><input id="cp" type="password" required placeholder="Mật khẩu mới" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 text-sm" /><button class="btn-3d w-full py-2 rounded-xl bg-violet-600 text-white font-black text-sm">Cập nhật</button></form></div></div>`;
+          <form onsubmit="chCred(event)" class="space-y-2"><input id="co" type="password" required placeholder="Mật khẩu hiện tại" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 text-sm" /><input id="cu" value="${esc(S.settings.username)}" required placeholder="Tài khoản mới" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 text-sm" /><input id="cp" type="password" required placeholder="Mật khẩu mới" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 text-sm" /><button class="btn-3d w-full py-2 rounded-xl bg-violet-600 text-white font-black text-sm">Cập nhật</button></form></div>
+      </div>`;
     }
+    window.saveCld = async () => {
+      const cldName = $("cld-n").value.trim(), cldPreset = $("cld-p").value.trim();
+      const next = { ...S.settings, cldName, cldPreset };
+      await dbSave("settings", "config", next);
+      S.settings = next; updateCldBadge();
+      toast("Đã lưu cấu hình Cloudinary cho toàn lớp!", "success"); render();
+    };
+    window.clearCld = async () => {
+      const next = { ...S.settings, cldName: "", cldPreset: "" };
+      await dbSave("settings", "config", next);
+      S.settings = next; updateCldBadge();
+      toast("Đã tắt Cloudinary.", "info"); render();
+    };
+    window.testCld = async () => {
+      await saveCld();
+      if (!hasCld()) return setBoxSt("cld-test-st", "err", "❌ Hãy nhập đủ Cloud Name và Upload Preset trước.");
+      setBoxSt("cld-test-st", "load", "⏳ Đang thử tải 1 ảnh mẫu lên Cloudinary...");
+      try {
+        const cv = document.createElement("canvas"); cv.width = 40; cv.height = 40;
+        const cx = cv.getContext("2d"); cx.fillStyle = "#7c3aed"; cx.fillRect(0, 0, 40, 40);
+        const url = await uploadToCloudinary(cv.toDataURL("image/jpeg", 0.8));
+        setBoxSt("cld-test-st", "ok", `✅ Kết nối Cloudinary thành công! <a href="${esc(url)}" target="_blank" class="underline">Mở ảnh test ↗</a>`);
+      } catch (e) { setBoxSt("cld-test-st", "err", `❌ ${esc(e.message)}`); }
+    };
     window.saveAi = () => { localStorage.setItem("lhts_gemini_key",$("ai-k").value.trim()); localStorage.setItem("lhts_gemini_model",$("ai-m").value.trim()||"gemini-4-hydrogen"); toast("Đã lưu cấu hình AI!","success"); };
     window.testAiConn = async () => {
       saveAi();
@@ -1568,7 +2139,13 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
       try { const rep = await callGemini("Trả lời đúng 1 từ: OK", [], false); setBoxSt("ai-test-st","ok",`✅ Kết nối thành công với model "${esc(getAiCfg().model)}"! Phản hồi: ${esc(rep.slice(0,40))}`); }
       catch (e) { setBoxSt("ai-test-st","err",`❌ ${esc(e.message)}`); }
     };
-    window.chCred = async e => { e.preventDefault(); if($("co").value!==S.settings.password) return toast("Sai mật khẩu cũ!","error"); const username=$("cu").value.trim(), password=$("cp").value.trim(); await dbSave("settings","config",{username,password}); S.settings={username,password}; toast("Đã đổi mật khẩu!","success"); render(); };
+    window.chCred = async e => {
+      e.preventDefault();
+      if($("co").value!==S.settings.password) return toast("Sai mật khẩu cũ!","error");
+      const next = { ...S.settings, username: $("cu").value.trim(), password: $("cp").value.trim() };
+      await dbSave("settings","config",next); S.settings = next;
+      toast("Đã đổi mật khẩu!","success"); render();
+    };
 
     window.openMobEntry = () => openModal("📱 Gửi ảnh ĐT → PC",`<form onsubmit="goMob(event)" class="space-y-3"><input id="mc" required maxlength="6" placeholder="Nhập mã 6 ký tự trên PC" class="w-full text-center uppercase tracking-[0.2em] text-2xl font-black px-4 py-2.5 rounded-2xl border-2 border-emerald-300" /><button class="btn-3d w-full py-2.5 rounded-2xl bg-emerald-500 text-white font-black">Kết nối</button></form>`,"max-w-sm");
     window.goMob = e => { e.preventDefault(); S.mCode=$("mc").value.trim().toUpperCase(); S.mBuf=[]; S.view="mobile_transfer"; closeModal(); render(); };
@@ -1585,7 +2162,7 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
     window.seedData = async () => {
       if(!(await confirmBox("Tạo dữ liệu mẫu?","Tạo Khối 6–9 (6666–9999) và 1 đề mẫu có tập hợp, phân số, căn, số mũ.","✨"))) return;
       for(const [id,n,p,ic] of [["gr_6","Khối 6","6666","🌱"],["gr_7","Khối 7","7777","🚀"],["gr_8","Khối 8","8888","⚡"],["gr_9","Khối 9","9999","🏆"]]) await dbSave("grades",id,{name:n,passcode:p,icon:ic,desc:"Toán & KHTN"});
-      await dbSave("exams","ex_demo_6",{gradeId:"gr_6",title:"Đề mẫu Toán 6 (Tập hợp, Lũy thừa, Phân số)",duration:20,maxViolations:3,showAnswers:true,graceMinutes:5,questions:[
+      await dbSave("exams","ex_demo_6",{gradeId:"gr_6",title:"Đề mẫu Toán 6 (Tập hợp, Lũy thừa, Phân số)",duration:20,maxViolations:3,maxAttempts:2,showAnswers:true,graceMinutes:5,questions:[
         {id:"q1",type:"mc",text:"Tập hợp nào sau đây chỉ gồm các số nguyên tố?",options:["$\\{2; 3; 5; 7; 11\\}$","$\\{2; 3; 4; 5; 7; 9\\}$","$\\{1; 3; 5; 7; 9\\}$","$\\{x \\in \\mathbb{N} / 1 < x \\le 5\\}$"],images:[],answer:"A",points:2.5},
         {id:"q2",type:"mc",text:"Cách phân tích $24$ ra thừa số nguyên tố đúng là:",options:["$24 = 3 \\cdot 8$","$24 = 2 \\cdot 3 \\cdot 4$","$24 = 2^2 \\cdot 6$","$24 = 2^3 \\cdot 3$"],images:[],answer:"D",points:2.5},
         {id:"q3",type:"short",text:"Tính giá trị biểu thức $A = \\frac{\\sqrt{16} + 2^3}{3}$:",options:[],images:[],answer:"4",points:2},
@@ -1598,8 +2175,10 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
     (async function boot() {
       await initDB();
       const tc = new URLSearchParams(location.search).get("transfer");
+      const savedStu = loadStuSess();
       if (tc) { S.mCode = tc.toUpperCase(); S.view = "mobile_transfer"; }
       else if (S.tAuth) S.view = "teacher";
+      else if (savedStu?.id) { S.student = savedStu; S.view = "student"; }
       render();
     })();
   </script>
