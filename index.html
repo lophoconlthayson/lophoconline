@@ -95,9 +95,10 @@
     const MASCOTS = ["🐱","🦊","🐼","🐰","🐻","🦁","🐸","🦄","🚀","🌟"];
     const STICKERS = ["🌟 Xuất sắc quá!","🔥 Đỉnh của chóp!","👏 Trình bày sạch đẹp!","💪 Cố gắng thêm nhé!","💡 Ý tưởng thông minh!"];
     const MATH_SYMS = [
-      ["x²","$x^2$"],["xₙ","$x_1$"],["a/b","$\\frac{a}{b}$"],["√","$\\sqrt{x}$"],["ⁿ√","$\\sqrt[3]{x}$"],["±","$\\pm$"],["×","$\\times$"],["÷","$\\div$"],
-      ["≤","$\\le$"],["≥","$\\ge$"],["≠","$\\ne$"],["≈","$\\approx$"],["→","$\\rightarrow$"],["⇌","$\\rightleftharpoons$"],
-      ["°C","$^\\circ\\text{C}$"],["°","$^\\circ$"],["π","$\\pi$"],["Δ","$\\Delta$"],["∠","$\\angle ABC$"],["⊥","$\\perp$"],["∥","$\\parallel$"]
+      ["{..}","$\\{\\}$"],["∈","$\\in$"],["∉","$\\notin$"],["ℕ","$\\mathbb{N}$"],["ℤ","$\\mathbb{Z}$"],
+      ["x²","$x^2$"],["xₙ","$x_1$"],["a/b","$\\frac{a}{b}$"],["√","$\\sqrt{x}$"],["ⁿ√","$\\sqrt[3]{x}$"],
+      ["±","$\\pm$"],["×","$\\times$"],["÷","$\\div$"],["≤","$\\le$"],["≥","$\\ge$"],["≠","$\\ne$"],["≈","$\\approx$"],
+      ["→","$\\rightarrow$"],["⇌","$\\rightleftharpoons$"],["°C","$^\\circ\\text{C}$"],["°","$^\\circ$"],["π","$\\pi$"],["Δ","$\\Delta$"],["∠","$\\angle ABC$"],["⊥","$\\perp$"],["∥","$\\parallel$"]
     ];
 
     const S = {
@@ -125,7 +126,7 @@
       if (S.cloud && S.db) {
         try { await setDoc(doc(S.db, col, id), payload, { merge: true }); }
         catch (e) {
-          toast(String(e.message).includes("exceeds the maximum") ? "Dữ liệu quá lớn (>1MB do quá nhiều ảnh). Hãy giảm bớt ảnh hoặc tách đề nhỏ hơn!" : "Lỗi lưu Firebase: " + e.message, "error");
+          toast(String(e.message).includes("exceeds the maximum") ? "Dữ liệu vượt 1MB (quá nhiều ảnh). Giảm bớt ảnh hoặc tách đề nhỏ hơn!" : "Lỗi Firebase: " + e.message, "error");
           throw e;
         }
       } else {
@@ -141,21 +142,19 @@
       else { const a = loadLS(col).filter(x=>x.id!==id); saveLS(col,a); if (Array.isArray(S[k])) S[k]=a; render(); }
     }
 
-    function handleLiveSync(colKey) {
-      if (colKey === "exams" && S.view === "exam_taking" && S.ex) {
-        const latest = S.exams.find(e => e.id === S.ex.id);
-        if (latest && ((latest.updatedAt && latest.updatedAt !== S.ex.updatedAt) || latest.title !== S.ex.title || JSON.stringify(latest.questions) !== JSON.stringify(S.ex.questions))) {
-          S.ex = latest; rerenderKeepingFocus();
+    function handleLiveSync(k) {
+      if (k === "exams" && S.view === "exam_taking" && S.ex) {
+        const lt = S.exams.find(e => e.id === S.ex.id);
+        if (lt && ((lt.updatedAt && lt.updatedAt !== S.ex.updatedAt) || lt.title !== S.ex.title || JSON.stringify(lt.questions) !== JSON.stringify(S.ex.questions))) {
+          S.ex = lt; rerenderKeepFocus();
           toast("🔄 Thầy Sơn vừa cập nhật đề thi — nội dung đã làm mới trực tiếp!", "info");
         }
       }
-      if ((colKey === "exams" || colKey === "examSubs") && S.reviewSubId && !$("app-modal").classList.contains("hidden")) openExReview(S.reviewSubId);
+      if ((k === "exams" || k === "examSubs") && S.reviewSubId && !$("app-modal").classList.contains("hidden")) openExReview(S.reviewSubId);
     }
-
-    function rerenderKeepingFocus() {
+    function rerenderKeepFocus() {
       const ae = document.activeElement, fid = ae?.id || null;
-      const ss = typeof ae?.selectionStart === "number" ? ae.selectionStart : null;
-      const se = typeof ae?.selectionEnd === "number" ? ae.selectionEnd : null;
+      const ss = typeof ae?.selectionStart === "number" ? ae.selectionStart : null, se = typeof ae?.selectionEnd === "number" ? ae.selectionEnd : null;
       render();
       if (fid && $(fid)) { $(fid).focus(); if (ss !== null) try { $(fid).setSelectionRange(ss, se); } catch {} }
     }
@@ -188,339 +187,215 @@
     }
 
     // =========================================================================
-    // 2. BỘ XỬ LÝ CÔNG THỨC TOÁN / KHTN: WORD OMML -> LATEX & CHỐNG VỠ LATEX
+    // 2. XỬ LÝ CÔNG THỨC TOÁN / TẬP HỢP / WORD EQUATION (OMML) & FIX LATEX
     // =========================================================================
-    const MATH_CHAR_MAP = {
-      "×":"\\times ", "÷":"\\div ", "±":"\\pm ", "∓":"\\mp ", "≤":"\\le ", "≥":"\\ge ", "≠":"\\ne ", "≈":"\\approx ",
-      "≡":"\\equiv ", "∞":"\\infty ", "π":"\\pi ", "Δ":"\\Delta ", "δ":"\\delta ", "α":"\\alpha ", "β":"\\beta ",
-      "γ":"\\gamma ", "θ":"\\theta ", "ω":"\\omega ", "Ω":"\\Omega ", "μ":"\\mu ", "λ":"\\lambda ", "ρ":"\\rho ",
-      "°":"^\\circ ", "→":"\\rightarrow ", "⇒":"\\Rightarrow ", "⇔":"\\Leftrightarrow ", "⇌":"\\rightleftharpoons ",
-      "∈":"\\in ", "∉":"\\notin ", "⊂":"\\subset ", "∪":"\\cup ", "∩":"\\cap ", "⊥":"\\perp ", "∥":"\\parallel ",
-      "∠":"\\angle ", "·":"\\cdot ", "⋅":"\\cdot ", "−":"-", "–":"-", "√":"\\sqrt"
+    const MATH_CHAR = {
+      "{":"\\{","}":"\\}","×":"\\times ","÷":"\\div ","±":"\\pm ","∓":"\\mp ","≤":"\\le ","≥":"\\ge ","≠":"\\ne ","≈":"\\approx ",
+      "≡":"\\equiv ","∞":"\\infty ","π":"\\pi ","Δ":"\\Delta ","δ":"\\delta ","α":"\\alpha ","β":"\\beta ","γ":"\\gamma ","θ":"\\theta ",
+      "ω":"\\omega ","Ω":"\\Omega ","μ":"\\mu ","λ":"\\lambda ","ρ":"\\rho ","°":"^\\circ ","→":"\\rightarrow ","⇒":"\\Rightarrow ",
+      "⇔":"\\Leftrightarrow ","⇌":"\\rightleftharpoons ","∈":"\\in ","∉":"\\notin ","⊂":"\\subset ","⊆":"\\subseteq ","∪":"\\cup ","∩":"\\cap ",
+      "∅":"\\emptyset ","ℕ":"\\mathbb{N} ","ℤ":"\\mathbb{Z} ","ℚ":"\\mathbb{Q} ","ℝ":"\\mathbb{R} ","⊥":"\\perp ","∥":"\\parallel ",
+      "∠":"\\angle ","·":"\\cdot ","⋅":"\\cdot ","−":"-","–":"-","√":"\\sqrt","…":"\\ldots "
     };
+    const SUP_U = { "⁰":"0","¹":"1","²":"2","³":"3","⁴":"4","⁵":"5","⁶":"6","⁷":"7","⁸":"8","⁹":"9","⁺":"+","⁻":"-","ⁿ":"n" };
+    const SUB_U = { "₀":"0","₁":"1","₂":"2","₃":"3","₄":"4","₅":"5","₆":"6","₇":"7","₈":"8","₉":"9","₊":"+","₋":"-" };
 
-    const SUP_UNI = { "⁰":"0","¹":"1","²":"2","³":"3","⁴":"4","⁵":"5","⁶":"6","⁷":"7","⁸":"8","⁹":"9","⁺":"+","⁻":"-","ⁿ":"n" };
-    const SUB_UNI = { "₀":"0","₁":"1","₂":"2","₃":"3","₄":"4","₅":"5","₆":"6","₇":"7","₈":"8","₉":"9","₊":"+","₋":"-" };
+    // Bảo vệ dấu ngoặc nhọn tập hợp {2;3;5} thành \{2;3;5\} trong $...$ mà không làm hỏng \frac, \sqrt, x^2, \mathbb{N}
+    function escapeSetBraces(math) {
+      let s = String(math || "").replace(/(\\left\s*)\{/g,"$1\\{").replace(/(\\right\s*)\}/g,"$1\\}");
+      if (!/\\begin\{/.test(s)) s = s.replace(/\\\\([{}])/g, "\\$1");
+      else s = s.replace(/(^|[=\s(,;:\[])\\\\\{/g, "$1\\{").replace(/\\\\\}/g, "\\}");
 
-    // Khôi phục LaTeX bị lỗi do JSON unescape (\frac -> \x0crac, \times -> \times...) và chuẩn hóa dấu $...$
+      const TWO = new Set(["frac","dfrac","tfrac","binom","stackrel","overset","underset","textcolor","color"]);
+      const ONE = new Set(["sqrt","text","mathrm","mathbf","mathit","mathbb","mathcal","operatorname","overline","underline","widehat","widetilde","vec","hat","bar","tilde","begin","end","boxed","cancel"]);
+      let out = "", exp = 0, i = 0; const st = [];
+      while (i < s.length) {
+        const ch = s[i];
+        if (ch === "\\") {
+          const nx = s[i+1]; if (!nx) { out += ch; i++; continue; }
+          if (nx === "{" || nx === "}") { out += "\\" + nx; i += 2; continue; }
+          if (/[a-zA-Z]/.test(nx)) {
+            let j = i + 1; while (j < s.length && /[a-zA-Z]/.test(s[j])) j++;
+            const cmd = s.slice(i + 1, j); out += "\\" + cmd;
+            if (TWO.has(cmd)) exp = 2;
+            else if (ONE.has(cmd)) {
+              exp = 1; let k = j; while (k < s.length && s[k] === " ") k++;
+              if (s[k] === "[") { let m = k + 1; while (m < s.length && s[m] !== "]") m++; if (m < s.length) { out += s.slice(j, m + 1); j = m + 1; } }
+            }
+            i = j; continue;
+          }
+          out += "\\" + nx; i += 2; continue;
+        }
+        if (ch === "^" || ch === "_") { out += ch; exp = 1; i++; continue; }
+        if (ch === "{") {
+          if (exp > 0) { st.push({ t:"c", e:exp-1 }); exp = 0; out += "{"; i++; continue; }
+          let d = 1, k = i + 1;
+          while (k < s.length && d > 0) { if (s[k] === "\\") { k += 2; continue; } if (s[k] === "{") d++; else if (s[k] === "}") d--; k++; }
+          const inn = s.slice(i+1, k-1), aft = s.slice(k).trimStart(), bef = out.trimEnd();
+          const isBase = aft.startsWith("^") || aft.startsWith("_");
+          const hasSet = /[;,]|\.\.\.|\\ldots|\\dots|\\in\b|\\mid\b|\||\/|∈|≤|≥/.test(inn);
+          const setCtx = !bef || /[=:(,;\[]$|\\(?:in|notin|subset|subseteq|cup|cap|equiv|ne|neq)$/.test(bef);
+          if (!isBase && (hasSet || (setCtx && /^\s*(-?\d+|[a-zA-Z])?\s*$/.test(inn)))) { st.push({ t:"s", e:0 }); out += "\\{"; }
+          else { st.push({ t:"g", e:0 }); out += "{"; }
+          i++; continue;
+        }
+        if (ch === "}") { const top = st.pop(); exp = top ? top.e : 0; out += top?.t === "s" ? "\\}" : "}"; i++; continue; }
+        if (exp > 0 && !/\s/.test(ch)) exp--;
+        out += ch; i++;
+      }
+      return out;
+    }
+
     function fixBrokenLatex(raw) {
-      let s = String(raw ?? "");
-      if (!s) return "";
-      // 1. Khôi phục mã điều khiển bị JSON.parse ăn mất dấu gạch chéo ngược
-      s = s.replace(/\x0c/g, "\\f") // \frac, \forall
-           .replace(/\x08/g, "\\b") // \beta, \bar, \begin, \binom
-           .replace(/\t(imes|ext|heta|riangle|au|an\b|o\b)/g, "\\t$1")
-           .replace(/\r(ight|ho)/g, "\\r$1")
-           .replace(/\n(eq|abla|ot|u|i)(?=[^a-zA-ZÀ-ỹ]|$)/g, "\\n$1");
-      // 2. Chuyển \( ... \) và \[ ... \] sang $...$ và $$...$$ để KaTeX nhận đồng nhất
-      s = s.replace(/\\\[([\s\S]*?)\\\]/g, (_, m) => `$$${m.trim()}$$`)
-           .replace(/\\\(([\s\S]*?)\\\)/g, (_, m) => `$${m.trim()}$`);
-      // 3. Khử lỗi double-escape \\frac, \\sqrt, \\times... nếu AI thoát dấu 2 lần
-      s = s.replace(/\\\\(frac|dfrac|tfrac|sqrt|times|div|pm|mp|le|leq|ge|geq|ne|neq|approx|equiv|pi|Delta|delta|alpha|beta|gamma|theta|omega|Omega|mu|lambda|rho|angle|perp|parallel|circ|text|mathrm|mathbf|left|right|rightarrow|Rightarrow|Leftrightarrow|rightleftharpoons|in|notin|subset|cup|cap|sum|prod|int|lim|sin|cos|tan|cot|log|ln|overline|underline|vec|widehat|hat|bar|cdot|infty|begin|end|quad|;|:|,)/g, "\\$1");
-      // 4. Nối các khối toán $...$ bị tách rời sát nhau (nhưng giữ nguyên $$ display math)
-      s = s.replace(/(?<!\$)\$([^$\n]+)\$(?<!\$)\$([^$\n]+)\$(?!\$)/g, "$$$1 $2$$".replace(/^\$\$|\$\$$/g, "$"));
-      return s;
+      let s = String(raw ?? ""); if (!s) return "";
+      s = s.replace(/\x0c/g,"\\f").replace(/\x08/g,"\\b")
+           .replace(/\t(imes|ext|heta|riangle|au|an\b|o\b)/g,"\\t$1")
+           .replace(/\r(ight|ho)/g,"\\r$1")
+           .replace(/\n(eq|abla|ot|u|i)(?=[^a-zA-ZÀ-ỹ]|$)/g,"\\n$1")
+           .replace(/\\\[([\s\S]*?)\\\]/g, (_,m)=>`$$${m.trim()}$$`)
+           .replace(/\\\(([\s\S]*?)\\\)/g, (_,m)=>`$${m.trim()}$`)
+           .replace(/\\\\(frac|dfrac|tfrac|sqrt|times|div|pm|mp|le|leq|ge|geq|ne|neq|approx|equiv|pi|Delta|delta|alpha|beta|gamma|theta|omega|Omega|mu|lambda|rho|angle|perp|parallel|circ|text|mathrm|mathbf|mathbb|left|right|rightarrow|Rightarrow|Leftrightarrow|rightleftharpoons|in|notin|subset|subseteq|cup|cap|emptyset|ldots|dots|mid|sum|prod|int|lim|sin|cos|tan|cot|log|ln|overline|underline|vec|widehat|hat|bar|cdot|infty|begin|end|quad|;|:|,)/g,"\\$1");
+      return s.replace(/\$\$([\s\S]*?)\$\$|\$([^$\n]+)\$/g, (_, d, inl) => d !== undefined ? `$$${escapeSetBraces(d)}$$` : `$${escapeSetBraces(inl)}$`);
     }
 
-    // Chuyển các ký tự mũ/chỉ số Unicode đơn lẻ ngoài công thức (như x², cm³, H₂O) nếu không nằm trong $...$
-    function normalizePlainMathText(txt) {
-      const parts = String(txt || "").split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+\$)/g);
-      return parts.map((seg, idx) => {
-        if (idx % 2 === 1) return seg; // Giữ nguyên vùng đã có $...$
-        return seg
-          .replace(/([A-Za-z0-9\)\]])([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ]+)/g, (_, b, p) => `$${b}^{${[...p].map(c=>SUP_UNI[c]||c).join("")}}$`)
-          .replace(/([A-Za-z\)\]])([₀₁₂₃₄₅₆₇₈₉₊₋]+)/g, (_, b, p) => `$${b}_{${[...p].map(c=>SUB_UNI[c]||c).join("")}}$`)
-          .replace(/½/g, "$\\frac{1}{2}$").replace(/⅓/g, "$\\frac{1}{3}$").replace(/¼/g, "$\\frac{1}{4}$").replace(/¾/g, "$\\frac{3}{4}$");
-      }).join("");
+    function normPlainMath(txt) {
+      return String(txt || "").split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+\$)/g).map((seg, i) => i % 2 === 1 ? seg : seg
+        .replace(/([A-Za-z0-9\)\]])([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ]+)/g, (_, b, p) => `$${b}^{${[...p].map(c=>SUP_U[c]||c).join("")}}$`)
+        .replace(/([A-Za-z\)\]])([₀₁₂₃₄₅₆₇₈₉₊₋]+)/g, (_, b, p) => `$${b}_{${[...p].map(c=>SUB_U[c]||c).join("")}}$`)
+        .replace(/½/g,"$\\frac{1}{2}$").replace(/⅓/g,"$\\frac{1}{3}$").replace(/¼/g,"$\\frac{1}{4}$").replace(/¾/g,"$\\frac{3}{4}$")
+      ).join("");
     }
 
-    // Chuyển đổi trực tiếp cây XML Word Equation (OMML: m:oMath) -> chuỗi LaTeX chuẩn
-    function getChild(el, name) { return Array.from(el?.childNodes || []).find(n => n.nodeType === 1 && n.localName === name) || null; }
-    function getChildren(el, name) { return Array.from(el?.childNodes || []).filter(n => n.nodeType === 1 && n.localName === name); }
-    function getAttrVal(el, attrName) {
-      if (!el?.attributes) return "";
-      for (const a of Array.from(el.attributes)) if (a.localName === attrName) return a.value;
-      return "";
-    }
+    const gCh = (el, n) => Array.from(el?.childNodes||[]).find(x=>x.nodeType===1&&x.localName===n)||null;
+    const gChs = (el, n) => Array.from(el?.childNodes||[]).filter(x=>x.nodeType===1&&x.localName===n);
+    const gAt = (el, n) => Array.from(el?.attributes||[]).find(a=>a.localName===n)?.value || "";
 
     function ommlToLatex(node) {
-      if (!node) return "";
-      if (node.nodeType === 3) return "";
-      const tag = node.localName;
-      const kids = () => Array.from(node.childNodes || []).map(ommlToLatex).join("");
-
+      if (!node || node.nodeType === 3) return "";
+      const tag = node.localName, kids = () => Array.from(node.childNodes||[]).map(ommlToLatex).join("");
       switch (tag) {
-        case "oMathPara":
-        case "oMath":
-        case "e":
-        case "num":
-        case "den":
-        case "sup":
-        case "sub":
-        case "deg":
-        case "fName":
-        case "lim":
-        case "box":
-        case "borderBox":
-        case "groupChr":
-          return kids();
-        case "r": {
-          // Bỏ qua các thẻ thuộc tính rPr, chỉ lấy text m:t / w:t
-          return Array.from(node.childNodes || []).filter(n => n.nodeType === 1 && n.localName !== "rPr").map(ommlToLatex).join("");
+        case "oMathPara": case "oMath": case "e": case "num": case "den": case "sup": case "sub":
+        case "deg": case "fName": case "lim": case "box": case "borderBox": case "groupChr": return kids();
+        case "r": return Array.from(node.childNodes||[]).filter(n=>n.nodeType===1&&n.localName!=="rPr").map(ommlToLatex).join("");
+        case "t": { let o=""; for (const c of (node.textContent||"")) o += MATH_CHAR[c] ?? c; return o; }
+        case "f": return `\\frac{${ommlToLatex(gCh(node,"num")).trim()||" "}}{${ommlToLatex(gCh(node,"den")).trim()||" "}}`;
+        case "rad": { const dg=ommlToLatex(gCh(node,"deg")).trim(), e=ommlToLatex(gCh(node,"e")).trim(); return dg?`\\sqrt[${dg}]{${e}}`:`\\sqrt{${e}}`; }
+        case "sSup": { const b=ommlToLatex(gCh(node,"e")).trim(), sp=ommlToLatex(gCh(node,"sup")).trim(); return `${b.length>1&&!b.startsWith("{")&&!b.startsWith("\\left")?`{${b}}`:b}^{${sp}}`; }
+        case "sSub": { const b=ommlToLatex(gCh(node,"e")).trim(), sb=ommlToLatex(gCh(node,"sub")).trim(); return `${b.length>1&&!b.startsWith("{")?`{${b}}`:b}_{${sb}}`; }
+        case "sSubSup": { const b=ommlToLatex(gCh(node,"e")).trim(), sb=ommlToLatex(gCh(node,"sub")).trim(), sp=ommlToLatex(gCh(node,"sup")).trim(); return `${b.length>1&&!b.startsWith("{")?`{${b}}`:b}_{${sb}}^{${sp}}`; }
+        case "sPre": return `{}_{${ommlToLatex(gCh(node,"sub")).trim()}}^{${ommlToLatex(gCh(node,"sup")).trim()}}${ommlToLatex(gCh(node,"e")).trim()}`;
+        case "d": {
+          const pr=gCh(node,"dPr"), bg=gCh(pr,"begChr")?gAt(gCh(pr,"begChr"),"val"):"(", en=gCh(pr,"endChr")?gAt(gCh(pr,"endChr"),"val"):")", sep=gCh(pr,"sepChr")?gAt(gCh(pr,"sepChr"),"val"):",";
+          const es=gChs(node,"e").map(ommlToLatex), ed=c=>c==="{"?"\\{":c==="}"?"\\}":c===""?".":c;
+          if (bg==="{" && en==="" && es.length===1 && es[0].includes("\\\\")) return `\\begin{cases} ${es[0]} \\end{cases}`;
+          return `\\left${ed(bg)}${es.join(sep+" ")}\\right${ed(en)}`;
         }
-        case "t": {
-          let t = node.textContent || "";
-          let out = "";
-          for (const ch of t) out += MATH_CHAR_MAP[ch] ?? ch;
-          return out;
+        case "nary": {
+          const ch=gCh(gCh(node,"naryPr"),"chr")?gAt(gCh(gCh(node,"naryPr"),"chr"),"val"):"∫";
+          const sym=ch==="∑"?"\\sum":ch==="∏"?"\\prod":"\\int", sb=ommlToLatex(gCh(node,"sub")).trim(), sp=ommlToLatex(gCh(node,"sup")).trim();
+          return `${sym}${sb?`_{${sb}}`:""}${sp?`^{${sp}}`:""} ${ommlToLatex(gCh(node,"e")).trim()}`;
         }
-        case "f": { // Phân số: a/b -> \frac{a}{b}
-          const num = ommlToLatex(getChild(node, "num")).trim() || " ";
-          const den = ommlToLatex(getChild(node, "den")).trim() || " ";
-          return `\\frac{${num}}{${den}}`;
+        case "acc": {
+          const ch=gCh(gCh(node,"accPr"),"chr")?gAt(gCh(gCh(node,"accPr"),"chr"),"val"):"^";
+          const cmd=(ch==="→"||ch==="\u20D7")?"\\vec":(ch==="¯"||ch==="‾"||ch==="\u0304")?"\\overline":(ch==="~"||ch==="\u0303")?"\\widetilde":"\\widehat";
+          return `${cmd}{${ommlToLatex(gCh(node,"e")).trim()}}`;
         }
-        case "rad": { // Căn bậc 2 / bậc n -> \sqrt{x}, \sqrt[3]{x}
-          const deg = ommlToLatex(getChild(node, "deg")).trim();
-          const e = ommlToLatex(getChild(node, "e")).trim();
-          return deg ? `\\sqrt[${deg}]{${e}}` : `\\sqrt{${e}}`;
-        }
-        case "sSup": { // Số mũ -> {base}^{sup}
-          const base = ommlToLatex(getChild(node, "e")).trim();
-          const sup = ommlToLatex(getChild(node, "sup")).trim();
-          return `${base.length > 1 && !base.startsWith("{") && !base.startsWith("\\left") ? `{${base}}` : base}^{${sup}}`;
-        }
-        case "sSub": { // Chỉ số dưới -> {base}_{sub}
-          const base = ommlToLatex(getChild(node, "e")).trim();
-          const sub = ommlToLatex(getChild(node, "sub")).trim();
-          return `${base.length > 1 && !base.startsWith("{") ? `{${base}}` : base}_{${sub}}`;
-        }
-        case "sSubSup": { // Vừa chỉ số dưới vừa số mũ
-          const base = ommlToLatex(getChild(node, "e")).trim();
-          const sub = ommlToLatex(getChild(node, "sub")).trim();
-          const sup = ommlToLatex(getChild(node, "sup")).trim();
-          return `${base.length > 1 && !base.startsWith("{") ? `{${base}}` : base}_{${sub}}^{${sup}}`;
-        }
-        case "sPre": { // Chỉ số trước (VD: đồng vị Hóa học)
-          const base = ommlToLatex(getChild(node, "e")).trim();
-          const sub = ommlToLatex(getChild(node, "sub")).trim();
-          const sup = ommlToLatex(getChild(node, "sup")).trim();
-          return `{}_{${sub}}^{${sup}}${base}`;
-        }
-        case "d": { // Ngoặc đơn/vuông/nhọn/trị tuyệt đối/hệ phương trình
-          const dPr = getChild(node, "dPr");
-          const begEl = getChild(dPr, "begChr"), endEl = getChild(dPr, "endChr"), sepEl = getChild(dPr, "sepChr");
-          const beg = begEl ? getAttrVal(begEl, "val") : "(";
-          const end = endEl ? getAttrVal(endEl, "val") : ")";
-          const sep = sepEl ? getAttrVal(sepEl, "val") : ",";
-          const es = getChildren(node, "e").map(ommlToLatex);
-          const escDel = c => c === "{" ? "\\{" : c === "}" ? "\\}" : c === "" ? "." : c;
-          // Nếu là ngoặc nhọn mở không đóng bao quanh 1 ma trận/eqArr -> hệ phương trình
-          if (beg === "{" && end === "" && es.length === 1 && es[0].includes("\\\\")) {
-            return `\\begin{cases} ${es[0].replace(/^\\begin\{[a-z]+\}|\\end\{[a-z]+\}$/g, "").trim()} \\end{cases}`;
-          }
-          const inner = es.join(sep + " ");
-          return `\\left${escDel(beg)}${inner}\\right${escDel(end)}`;
-        }
-        case "nary": { // Tổng, Tích phân, Tích
-          const pr = getChild(node, "naryPr"), chrEl = getChild(pr, "chr");
-          const rawChr = chrEl ? getAttrVal(chrEl, "val") : "∫";
-          const sym = rawChr === "∑" ? "\\sum" : rawChr === "∏" ? "\\prod" : "\\int";
-          const sub = ommlToLatex(getChild(node, "sub")).trim();
-          const sup = ommlToLatex(getChild(node, "sup")).trim();
-          const e = ommlToLatex(getChild(node, "e")).trim();
-          return `${sym}${sub ? `_{${sub}}` : ""}${sup ? `^{${sup}}` : ""} ${e}`;
-        }
-        case "acc": { // Ký hiệu mũ góc, vector, gạch ngang trên đầu
-          const pr = getChild(node, "accPr"), chrEl = getChild(pr, "chr");
-          const ch = chrEl ? getAttrVal(chrEl, "val") : "^";
-          const e = ommlToLatex(getChild(node, "e")).trim();
-          const cmd = (ch === "→" || ch === "\u20D7") ? "\\vec" : (ch === "¯" || ch === "‾" || ch === "\u0304") ? "\\overline" : (ch === "~" || ch === "\u0303") ? "\\widetilde" : "\\widehat";
-          return `${cmd}{${e}}`;
-        }
-        case "bar": { // Gạch ngang trên/dưới
-          const pr = getChild(node, "barPr"), pos = getAttrVal(getChild(pr, "pos"), "val");
-          const e = ommlToLatex(getChild(node, "e")).trim();
-          return pos === "bot" ? `\\underline{${e}}` : `\\overline{${e}}`;
-        }
-        case "func": { // Hàm sin, cos, lim, log...
-          const fn = ommlToLatex(getChild(node, "fName")).trim();
-          const e = ommlToLatex(getChild(node, "e")).trim();
-          return `\\operatorname{${fn.replace(/\\/g,"")}} ${e}`;
-        }
-        case "limLow": {
-          const e = ommlToLatex(getChild(node, "e")).trim(), lim = ommlToLatex(getChild(node, "lim")).trim();
-          return `${e}_{${lim}}`;
-        }
-        case "limUpp": {
-          const e = ommlToLatex(getChild(node, "e")).trim(), lim = ommlToLatex(getChild(node, "lim")).trim();
-          return `${e}^{${lim}}`;
-        }
-        case "m": { // Ma trận hoặc hệ nhiều dòng
-          const rows = getChildren(node, "mr").map(mr => getChildren(mr, "e").map(ommlToLatex).join(" & "));
-          return rows.join(" \\\\ ");
-        }
-        case "eqArr": {
-          return getChildren(node, "e").map(ommlToLatex).join(" \\\\ ");
-        }
-        case "rPr": case "fPr": case "radPr": case "dPr": case "sSupPr": case "sSubPr": case "sSubSupPr": case "naryPr": case "accPr": case "barPr": case "mPr": case "ctrlPr":
-          return "";
-        default:
-          return kids();
+        case "bar": return gAt(gCh(gCh(node,"barPr"),"pos"),"val")==="bot" ? `\\underline{${ommlToLatex(gCh(node,"e")).trim()}}` : `\\overline{${ommlToLatex(gCh(node,"e")).trim()}}`;
+        case "func": return `\\operatorname{${ommlToLatex(gCh(node,"fName")).trim().replace(/\\/g,"")}} ${ommlToLatex(gCh(node,"e")).trim()}`;
+        case "limLow": return `${ommlToLatex(gCh(node,"e")).trim()}_{${ommlToLatex(gCh(node,"lim")).trim()}}`;
+        case "limUpp": return `${ommlToLatex(gCh(node,"e")).trim()}^{${ommlToLatex(gCh(node,"lim")).trim()}}`;
+        case "m": return gChs(node,"mr").map(mr=>gChs(mr,"e").map(ommlToLatex).join(" & ")).join(" \\\\ ");
+        case "eqArr": return gChs(node,"e").map(ommlToLatex).join(" \\\\ ");
+        case "rPr": case "fPr": case "radPr": case "dPr": case "sSupPr": case "sSubPr": case "sSubSupPr": case "naryPr": case "accPr": case "barPr": case "mPr": case "ctrlPr": return "";
+        default: return kids();
       }
     }
 
-    // Đọc file Word (.docx) giữ trọn VĂN BẢN + CÔNG THỨC WORD EQUATION (OMML) + CHỈ SỐ TRÊN/DƯỚI + HÌNH ẢNH
     async function extractDocxFull(file) {
       if (window.JSZip) {
         try {
           const zip = await window.JSZip.loadAsync(await file.arrayBuffer());
-          const docXmlStr = await zip.file("word/document.xml")?.async("string");
-          if (docXmlStr) {
-            const parser = new DOMParser();
-            const docXml = parser.parseFromString(docXmlStr, "application/xml");
-
-            // 1. Đọc quan hệ ảnh từ word/_rels/document.xml.rels
-            const relMap = {};
-            const relXmlStr = await zip.file("word/_rels/document.xml.rels")?.async("string");
-            if (relXmlStr) {
-              const relXml = parser.parseFromString(relXmlStr, "application/xml");
-              Array.from(relXml.getElementsByTagName("*")).forEach(el => {
-                if (el.localName === "Relationship") {
-                  const id = el.getAttribute("Id"), target = el.getAttribute("Target");
-                  if (id && target) relMap[id] = target.startsWith("/") ? target.slice(1) : ("word/" + target.replace(/^\.\//, ""));
-                }
-              });
-            }
-
-            // 2. Giải nén & nén ảnh nhúng (đồng thời đếm ảnh WMF/EMF hoặc OLE MathType cũ)
-            const images = [], rIdToImgIdx = {};
-            let legacyMathCount = 0;
+          const xmlStr = await zip.file("word/document.xml")?.async("string");
+          if (xmlStr) {
+            const p = new DOMParser(), docXml = p.parseFromString(xmlStr, "application/xml");
+            const relMap = {}, relStr = await zip.file("word/_rels/document.xml.rels")?.async("string");
+            if (relStr) Array.from(p.parseFromString(relStr,"application/xml").getElementsByTagName("*")).forEach(el=>{
+              if (el.localName==="Relationship") { const id=el.getAttribute("Id"), tg=el.getAttribute("Target"); if(id&&tg) relMap[id]=tg.startsWith("/")?tg.slice(1):"word/"+tg.replace(/^\.\//,""); }
+            });
+            const images = [], r2i = {}, legIds = new Set(); let legCnt = 0, eqCnt = 0;
             for (const [rId, path] of Object.entries(relMap)) {
-              if (/\.(wmf|emf)$/i.test(path) || /embeddings\/oleObject/i.test(path)) { legacyMathCount++; continue; }
+              if (/\.(wmf|emf)$/i.test(path) || /embeddings\/oleObject/i.test(path)) { legIds.add(rId); legCnt++; continue; }
               if (!/\.(png|jpe?g|webp|gif|bmp)$/i.test(path)) continue;
-              const zf = zip.file(path);
-              if (!zf) continue;
-              try {
-                const b64 = await zf.async("base64");
-                const ext = path.split(".").pop().toLowerCase();
-                const mime = ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : ext === "webp" ? "image/webp" : "image/jpeg";
-                const comp = await compressImg(`data:${mime};base64,${b64}`, 820, 0.68);
-                rIdToImgIdx[rId] = images.length;
-                images.push(comp);
-              } catch {}
+              const zf = zip.file(path); if (!zf) continue;
+              try { const b64=await zf.async("base64"), ex=path.split(".").pop().toLowerCase(), m=ex==="png"?"image/png":ex==="webp"?"image/webp":"image/jpeg"; r2i[rId]=images.length; images.push(await compressImg(`data:${m};base64,${b64}`,820,.68)); } catch {}
             }
-
-            let eqCount = 0;
-            const walkInline = node => {
-              if (!node || node.nodeType !== 1) return "";
-              const tag = node.localName;
-              if (tag === "oMath" || tag === "oMathPara") {
-                const ltx = ommlToLatex(node).replace(/\s+/g, " ").trim();
-                if (ltx) { eqCount++; return ` $${ltx}$ `; }
-                return "";
-              }
-              if (tag === "r") {
-                const rPr = getChild(node, "rPr");
-                const va = getAttrVal(getChild(rPr, "vertAlign"), "val");
-                let seg = "";
-                for (const c of Array.from(node.childNodes || [])) {
-                  if (c.nodeType !== 1) continue;
-                  const ct = c.localName;
-                  if (ct === "t") seg += c.textContent || "";
-                  else if (ct === "tab") seg += "\t";
-                  else if (ct === "br" || ct === "cr") seg += "\n";
-                  else if (ct === "drawing" || ct === "pict" || ct === "object") {
+            const walkIn = n => {
+              if (!n || n.nodeType !== 1) return "";
+              if (n.localName==="oMath" || n.localName==="oMathPara") { const l=ommlToLatex(n).replace(/\s+/g," ").trim(); if(l){eqCnt++; return ` $${l}$ `;} return ""; }
+              if (n.localName==="r") {
+                const va = gAt(gCh(gCh(n,"rPr"),"vertAlign"),"val"); let seg = "";
+                for (const c of Array.from(n.childNodes||[])) {
+                  if (c.nodeType!==1) continue;
+                  if (c.localName==="t") seg += c.textContent||"";
+                  else if (c.localName==="tab") seg += "\t";
+                  else if (c.localName==="br"||c.localName==="cr") seg += "\n";
+                  else if (c.localName==="drawing"||c.localName==="pict"||c.localName==="object") {
                     const all = Array.from(c.getElementsByTagName("*"));
-                    const blip = all.find(x => x.localName === "blip");
-                    const imData = all.find(x => x.localName === "imagedata");
-                    const rId = blip ? getAttrVal(blip, "embed") : (imData ? getAttrVal(imData, "id") : "");
-                    if (rId && rIdToImgIdx[rId] !== undefined) seg += `\n__IMG_${rIdToImgIdx[rId]}__\n`;
+                    const bl=all.find(x=>x.localName==="blip"), im=all.find(x=>x.localName==="imagedata"), ol=all.find(x=>x.localName==="OLEObject");
+                    const rId = bl?gAt(bl,"embed"):im?gAt(im,"id"):ol?gAt(ol,"id"):"";
+                    if (rId && r2i[rId]!==undefined) seg += `\n__IMG_${r2i[rId]}__\n`;
+                    else if ((rId && legIds.has(rId)) || ol) seg += " [Công thức MathType] ";
                   }
                 }
-                if (va === "superscript" && seg.trim()) { eqCount++; return `@@SUP{${seg.trim()}}@@`; }
-                if (va === "subscript" && seg.trim()) { eqCount++; return `@@SUB{${seg.trim()}}@@`; }
+                if (va==="superscript" && seg.trim()) { eqCnt++; return `@@SUP{${seg.trim()}}@@`; }
+                if (va==="subscript" && seg.trim()) { eqCnt++; return `@@SUB{${seg.trim()}}@@`; }
                 return seg;
               }
-              if (tag === "hyperlink" || tag === "sdt" || tag === "sdtContent" || tag === "ins" || tag === "smartTag") {
-                return Array.from(node.childNodes || []).map(walkInline).join("");
-              }
+              if (["hyperlink","sdt","sdtContent","ins","smartTag"].includes(n.localName)) return Array.from(n.childNodes||[]).map(walkIn).join("");
               return "";
             };
-
-            const finalizeLine = line => {
-              // Ghép chỉ số trên/dưới Word vào ký tự ngay trước nó thành $x^2$, $H_2O$
-              let s = line
-                .replace(/([A-Za-z0-9\)\]])@@SUP\{([^}]+)\}@@/g, "$$$1^{$2}$$".replace(/^\$\$|\$\$$/g, "$"))
-                .replace(/([A-Za-z0-9\)\]])@@SUB\{([^}]+)\}@@/g, "$$$1_{$2}$$".replace(/^\$\$|\$\$$/g, "$"))
-                .replace(/@@SUP\{([^}]+)\}@@/g, "$^{$1}$")
-                .replace(/@@SUB\{([^}]+)\}@@/g, "$_{$1}$");
-              return normalizePlainMathText(fixBrokenLatex(s)).replace(/[ ]{2,}/g, "  ").trim();
-            };
-
-            const outLines = [];
-            const walkBlock = el => {
-              for (const c of Array.from(el.childNodes || [])) {
-                if (c.nodeType !== 1) continue;
-                const tag = c.localName;
-                if (tag === "p") {
-                  const raw = Array.from(c.childNodes || []).map(walkInline).join("");
-                  const fin = finalizeLine(raw);
-                  if (fin) outLines.push(fin);
-                } else if (tag === "tbl") {
-                  for (const tr of getChildren(c, "tr")) {
-                    const cells = getChildren(tr, "tc").map(tc => {
-                      const cellLines = [];
-                      for (const p of getChildren(tc, "p")) {
-                        const fl = finalizeLine(Array.from(p.childNodes || []).map(walkInline).join(""));
-                        if (fl) cellLines.push(fl);
-                      }
-                      return cellLines.join("\n");
-                    }).filter(Boolean);
-                    if (cells.length) outLines.push(cells.join(" \t "));
-                  }
-                } else if (tag === "sdt" || tag === "sdtContent") {
-                  walkBlock(c);
-                }
+            const finLine = l => normPlainMath(fixBrokenLatex(l
+              .replace(/([A-Za-z0-9\)\]])@@SUP\{([^}]+)\}@@/g, (_,b,p)=>`$${b}^{${p}}$`)
+              .replace(/([A-Za-z0-9\)\]])@@SUB\{([^}]+)\}@@/g, (_,b,p)=>`$${b}_{${p}}$`)
+              .replace(/@@SUP\{([^}]+)\}@@/g, (_,p)=>`$^{${p}}$`).replace(/@@SUB\{([^}]+)\}@@/g, (_,p)=>`$_{${p}}$`))).replace(/[ ]{2,}/g,"  ").trim();
+            const out = [];
+            const walkBlk = el => {
+              for (const c of Array.from(el.childNodes||[])) {
+                if (c.nodeType!==1) continue;
+                if (c.localName==="p") { const f=finLine(Array.from(c.childNodes||[]).map(walkIn).join("")); if(f) out.push(f); }
+                else if (c.localName==="tbl") gChs(c,"tr").forEach(tr=>{ const cs=gChs(tr,"tc").map(tc=>gChs(tc,"p").map(p=>finLine(Array.from(p.childNodes||[]).map(walkIn).join(""))).filter(Boolean).join("\n")).filter(Boolean); if(cs.length) out.push(cs.join(" \t ")); });
+                else if (c.localName==="sdt"||c.localName==="sdtContent") walkBlk(c);
               }
             };
-
-            const body = getChild(docXml.documentElement, "body") || docXml.documentElement;
-            walkBlock(body);
-            const text = outLines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-            if (text) return { text, images, eqCount, legacyMathCount };
+            walkBlk(gCh(docXml.documentElement,"body")||docXml.documentElement);
+            const text = out.join("\n").replace(/\n{3,}/g,"\n\n").trim();
+            if (text) return { text, images, eqCount: eqCnt, legacyMathCount: legCnt };
           }
-        } catch (err) {
-          console.warn("JSZip XML parser fallback to Mammoth:", err);
-        }
+        } catch (err) { console.warn("JSZip fallback:", err); }
       }
-
-      // Dự phòng bằng Mammoth nếu file cấu trúc đặc biệt
       if (!window.mammoth) throw new Error("Thiếu thư viện đọc Word.");
       const res = await window.mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
-      const wrap = document.createElement("div"); wrap.innerHTML = res.value || "";
-      const images = [];
-      for (const el of Array.from(wrap.querySelectorAll("img"))) {
-        const rawSrc = el.getAttribute("src") || "";
-        if (rawSrc.startsWith("data:image/")) {
-          try { const comp = await compressImg(rawSrc, 820, 0.66); const idx = images.length; images.push(comp); el.replaceWith(document.createTextNode(`\n__IMG_${idx}__\n`)); continue; } catch {}
-        }
+      const w = document.createElement("div"); w.innerHTML = res.value || ""; const images = [];
+      for (const el of Array.from(w.querySelectorAll("img"))) {
+        const s = el.getAttribute("src")||"";
+        if (s.startsWith("data:image/")) { try { const idx=images.length; images.push(await compressImg(s,820,.66)); el.replaceWith(document.createTextNode(`\n__IMG_${idx}__\n`)); continue; } catch {} }
         el.remove();
       }
-      wrap.querySelectorAll("sup").forEach(e => e.replaceWith(`@@SUP{${e.textContent}}@@`));
-      wrap.querySelectorAll("sub").forEach(e => e.replaceWith(`@@SUB{${e.textContent}}@@`));
-      wrap.querySelectorAll("br").forEach(b => b.replaceWith("\n"));
-      wrap.querySelectorAll("td, th").forEach(c => c.append(" \t "));
-      wrap.querySelectorAll("p, div, tr, li, h1, h2, h3, h4, h5, h6").forEach(b => { b.prepend("\n"); b.append("\n"); });
-      const text = normalizePlainMathText((wrap.textContent || "")
-        .replace(/([A-Za-z0-9\)\]])@@SUP\{([^}]+)\}@@/g, (_, b, p) => `$${b}^{${p}}$`)
-        .replace(/([A-Za-z0-9\)\]])@@SUB\{([^}]+)\}@@/g, (_, b, p) => `$${b}_{${p}}$`)
-        .replace(/@@SUP\{([^}]+)\}@@/g, "$^{$1}$").replace(/@@SUB\{([^}]+)\}@@/g, "$_{$1}$")
+      w.querySelectorAll("sup").forEach(e=>e.replaceWith(`@@SUP{${e.textContent}}@@`));
+      w.querySelectorAll("sub").forEach(e=>e.replaceWith(`@@SUB{${e.textContent}}@@`));
+      w.querySelectorAll("br").forEach(b=>b.replaceWith("\n"));
+      w.querySelectorAll("td,th").forEach(c=>c.append(" \t "));
+      w.querySelectorAll("p,div,tr,li,h1,h2,h3,h4,h5,h6").forEach(b=>{b.prepend("\n");b.append("\n");});
+      const text = normPlainMath((w.textContent||"")
+        .replace(/([A-Za-z0-9\)\]])@@SUP\{([^}]+)\}@@/g,(_,b,p)=>`$${b}^{${p}}$`)
+        .replace(/([A-Za-z0-9\)\]])@@SUB\{([^}]+)\}@@/g,(_,b,p)=>`$${b}_{${p}}$`)
+        .replace(/@@SUP\{([^}]+)\}@@/g,(_,p)=>`$^{${p}}$`).replace(/@@SUB\{([^}]+)\}@@/g,(_,p)=>`$_{${p}}$`)
         .replace(/\r/g,"").replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim());
       return { text, images, eqCount: 0, legacyMathCount: 0 };
     }
 
     // =========================================================================
-    // 3. UI HELPERS, NÉN ẢNH & MODULE AI (JSON SCHEMA + FIX LATEX)
+    // 3. TIỆN ÍCH UI, NÉN ẢNH & MODULE AI (JSON SCHEMA + FIX LATEX)
     // =========================================================================
     function toast(msg, type="info") {
       const cls = { success:"bg-emerald-600", error:"bg-rose-600", warn:"bg-amber-500", info:"bg-violet-600" }[type];
@@ -555,125 +430,81 @@
       return new Promise((res, rej) => {
         const im = new Image();
         im.onload = () => {
-          let w = im.width, h = im.height;
-          if (!w || !h) return rej(new Error("Ảnh không hợp lệ"));
+          let w = im.width, h = im.height; if (!w || !h) return rej(new Error("Ảnh không hợp lệ"));
           if (w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
           const c = document.createElement("canvas"); c.width = w; c.height = h;
           const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0,0,w,h); x.drawImage(im,0,0,w,h);
           res(c.toDataURL("image/jpeg", q));
         };
-        im.onerror = () => rej(new Error("Không đọc được tệp ảnh này."));
+        im.onerror = () => rej(new Error("Không đọc được tệp ảnh."));
         if (typeof fileOrUrl === "string") im.src = fileOrUrl;
         else { const r = new FileReader(); r.onload = e => im.src = e.target.result; r.onerror = rej; r.readAsDataURL(fileOrUrl); }
       });
     }
 
-    function getAiCfg() {
-      const savedModel = (localStorage.getItem("lhts_gemini_model") || "").trim();
-      return { key: (localStorage.getItem("lhts_gemini_key") || "").trim(), model: savedModel || "gemini-4-hydrogen" };
-    }
-    const fileToB64 = (f, forceMime="") => new Promise((res, rej) => {
-      const r = new FileReader();
-      r.onload = () => {
-        const str = String(r.result || ""), comma = str.indexOf(",");
-        const detected = str.slice(0, comma).match(/data:(.*?);/)?.[1] || "";
-        const mime = forceMime || (detected && detected !== "application/octet-stream" ? detected : "") || f.type || "application/pdf";
-        res({ mime, b64: str.slice(comma + 1) });
-      };
-      r.onerror = () => rej(new Error(`Không đọc được file "${f.name}".`));
-      r.readAsDataURL(f);
-    });
-    const urlToB64 = u => { const i = u.indexOf(","); return { mime: u.slice(0,i).match(/data:(.*?);/)?.[1] || "image/jpeg", b64: u.slice(i+1) }; };
+    function getAiCfg() { return { key:(localStorage.getItem("lhts_gemini_key")||"").trim(), model:(localStorage.getItem("lhts_gemini_model")||"").trim()||"gemini-4-hydrogen" }; }
+    const fileToB64 = (f, fm="") => new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>{ const s=String(r.result||""), i=s.indexOf(","), dt=s.slice(0,i).match(/data:(.*?);/)?.[1]||""; res({mime:fm||(dt&&dt!=="application/octet-stream"?dt:"")||f.type||"application/pdf",b64:s.slice(i+1)}); }; r.onerror=()=>rej(new Error(`Không đọc được "${f.name}".`)); r.readAsDataURL(f); });
+    const urlToB64 = u => { const i=u.indexOf(","); return { mime:u.slice(0,i).match(/data:(.*?);/)?.[1]||"image/jpeg", b64:u.slice(i+1) }; };
 
-    async function prepAiFiles(fileList) {
-      const list = Array.from(fileList || []).slice(0, 6);
-      if (!list.length) return [];
-      const out = [];
+    async function prepAiFiles(fl) {
+      const list = Array.from(fl||[]).slice(0,6), out = [];
       for (const f of list) {
-        const isPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
-        const isImg = f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name);
-        if (!isPdf && !isImg) throw new Error(`Tệp "${f.name}" không phải ảnh hoặc PDF.`);
-        if (isPdf) {
-          if (f.size > 15 * 1024 * 1024) throw new Error(`File PDF "${f.name}" nặng hơn 15 MB. Hãy tách bớt trang rồi tải lại.`);
-          out.push(await fileToB64(f, "application/pdf"));
-        } else {
-          out.push(urlToB64(await compressImg(f, 1600, 0.84)));
-        }
+        const pdf = f.type==="application/pdf" || /\.pdf$/i.test(f.name), img = f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name);
+        if (!pdf && !img) throw new Error(`Tệp "${f.name}" không phải ảnh hoặc PDF.`);
+        if (pdf) { if (f.size > 15*1024*1024) throw new Error(`PDF "${f.name}" > 15 MB. Hãy tách bớt trang.`); out.push(await fileToB64(f,"application/pdf")); }
+        else out.push(urlToB64(await compressImg(f,1600,.84)));
       }
       return out;
     }
 
-    function safeParseJson(raw, expectArray = true) {
-      let s = String(raw || "").replace(/```json/gi, "").replace(/```/g, "").trim();
-      const attempt = txt => {
-        try { return JSON.parse(txt); }
-        catch { return JSON.parse(txt.replace(/\\(?!["\\/bfnrtu])/g, "\\\\")); }
-      };
-      let parsed;
-      try { parsed = attempt(s); }
-      catch {
-        const o = expectArray ? "[" : "{", c = expectArray ? "]" : "}";
-        const a = s.indexOf(o), b = s.lastIndexOf(c);
-        if (a >= 0 && b > a) parsed = attempt(s.slice(a, b + 1));
-        else throw new Error("Phản hồi AI chưa đúng cấu trúc JSON (đề dài có thể bị cắt ngang — hãy thử tải từng 1–2 trang).");
+    function safeParseJson(raw, expArr=true) {
+      let s = String(raw||"").replace(/```json/gi,"").replace(/```/g,"").trim();
+      const att = t => { try { return JSON.parse(t); } catch { return JSON.parse(t.replace(/\\(?!["\\/bfnrtu])/g,"\\\\")); } };
+      let p;
+      try { p = att(s); } catch {
+        const a = s.indexOf(expArr?"[":"{"), b = s.lastIndexOf(expArr?"]":"}");
+        if (a>=0 && b>a) p = att(s.slice(a,b+1));
+        else throw new Error("Phản hồi AI chưa đúng JSON (nếu đề quá dài, hãy tải từng 1–2 trang).");
       }
-      if (expectArray && !Array.isArray(parsed)) {
-        const found = Object.values(parsed || {}).find(Array.isArray);
-        if (found) return found;
-        throw new Error("Không tìm thấy danh sách câu hỏi trong phản hồi AI.");
-      }
-      return parsed;
+      if (expArr && !Array.isArray(p)) { const f = Object.values(p||{}).find(Array.isArray); if (f) return f; throw new Error("Không thấy danh sách câu hỏi."); }
+      return p;
     }
 
     async function callGemini(prompt, files=[], jsonMode=false, schema=null) {
       const { key, model } = getAiCfg();
-      if (!key) throw new Error("Bạn chưa nhập Gemini API Key! Hãy vào tab ⚙️ Cài đặt & AI để dán khóa trước.");
+      if (!key) throw new Error("Chưa nhập Gemini API Key trong tab ⚙️ Cài đặt & AI.");
       const parts = [{ text: prompt }, ...files.map(f => ({ inline_data: { mime_type: f.mime, data: f.b64 } }))];
-      const makeReq = async (useSchema) => {
+      const req = async useS => {
         const body = { contents: [{ parts }] };
-        if (jsonMode) {
-          body.generationConfig = { responseMimeType: "application/json", temperature: 0.1 };
-          if (useSchema && schema) body.generationConfig.responseSchema = schema;
-        }
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
-        });
+        if (jsonMode) { body.generationConfig = { responseMimeType: "application/json", temperature: 0.1 }; if (useS && schema) body.generationConfig.responseSchema = schema; }
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body) });
         return { r, j: await r.json() };
       };
-
       let r, j;
-      try {
-        ({ r, j } = await makeReq(true));
-        if (!r.ok && r.status === 400 && schema && /schema/i.test(j?.error?.message || "")) {
-          ({ r, j } = await makeReq(false));
-        }
-      } catch {
-        throw new Error("Không kết nối được máy chủ Gemini (kiểm tra mạng hoặc thử tải file nhẹ hơn).");
-      }
-
+      try { ({ r, j } = await req(true)); if (!r.ok && r.status===400 && schema && /schema/i.test(j?.error?.message||"")) ({ r, j } = await req(false)); }
+      catch { throw new Error("Không kết nối được Gemini (kiểm tra mạng hoặc thử tệp nhẹ hơn)."); }
       if (!r.ok) {
-        const msg = j?.error?.message || `HTTP ${r.status}`;
-        if (r.status === 400) throw new Error(`Lỗi 400 — API Key không hợp lệ hoặc tệp không hỗ trợ (${msg}).`);
-        if (r.status === 403) throw new Error(`Lỗi 403 — API Key bị chặn quyền hoặc giới hạn tên miền (${msg}).`);
-        if (r.status === 404) throw new Error(`Lỗi 404 — Không tìm thấy model "${model}". Vào ⚙️ Cài đặt & AI đổi sang "gemini-4-hydrogen".`);
-        if (r.status === 429) throw new Error(`Lỗi 429 — Vượt giới hạn lượt gọi/phút của gói miễn phí. Chờ 1 phút rồi thử lại.`);
-        throw new Error(`Lỗi AI (${r.status}): ${msg}`);
+        const m = j?.error?.message || `HTTP ${r.status}`;
+        if (r.status===400) throw new Error(`Lỗi 400 — API Key hoặc tệp không hợp lệ (${m}).`);
+        if (r.status===403) throw new Error(`Lỗi 403 — API Key bị chặn quyền (${m}).`);
+        if (r.status===404) throw new Error(`Lỗi 404 — Sai tên model "${model}". Đổi sang "gemini-4-hydrogen" trong ⚙️ Cài đặt & AI.`);
+        if (r.status===429) throw new Error("Lỗi 429 — Vượt giới hạn gọi miễn phí/phút. Chờ 1 phút rồi thử lại.");
+        throw new Error(`Lỗi AI (${r.status}): ${m}`);
       }
-      const txt = j?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "";
-      if (!txt) throw new Error(`AI không trả về nội dung (${j?.promptFeedback?.blockReason || j?.candidates?.[0]?.finishReason || "rỗng"}).`);
+      const txt = j?.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("") || "";
+      if (!txt) throw new Error(`AI trả về rỗng (${j?.promptFeedback?.blockReason||j?.candidates?.[0]?.finishReason||""}).`);
       return txt;
     }
 
-    function setBoxStatus(boxId, type, htmlMsg) {
-      const el = $(boxId); if (!el) return;
-      if (!type) { el.classList.add("hidden"); el.innerHTML = ""; return; }
-      const cls = { load:"bg-indigo-50 border-indigo-200 text-indigo-900 animate-pulse", ok:"bg-emerald-50 border-emerald-200 text-emerald-900", warn:"bg-amber-50 border-amber-300 text-amber-900", err:"bg-rose-50 border-rose-300 text-rose-800" }[type];
-      el.className = `p-2.5 rounded-xl border text-xs font-bold ${cls}`;
-      el.innerHTML = htmlMsg;
+    function setBoxSt(id, type, html) {
+      const e = $(id); if (!e) return;
+      if (!type) { e.classList.add("hidden"); e.innerHTML=""; return; }
+      const c = { load:"bg-indigo-50 border-indigo-200 text-indigo-900 animate-pulse", ok:"bg-emerald-50 border-emerald-200 text-emerald-900", warn:"bg-amber-50 border-amber-300 text-amber-900", err:"bg-rose-50 border-rose-300 text-rose-800" }[type];
+      e.className = `p-2.5 rounded-xl border text-xs font-bold ${c}`; e.innerHTML = html;
     }
 
-    function mathBar(inpId, pvId) {
-      return `<div class="bg-violet-50/70 border border-violet-200 rounded-xl p-1.5 mb-1.5 flex flex-wrap gap-1">${MATH_SYMS.map(([l,v])=>`<button type="button" class="m-btn" onclick="insMath('${inpId}','${pvId}',${JSON.stringify(v).replace(/"/g,'&quot;')})">${l}</button>`).join("")}</div>`;
+    function mathBar(iId, pId) {
+      return `<div class="bg-violet-50/70 border border-violet-200 rounded-xl p-1.5 mb-1.5 flex flex-wrap gap-1">${MATH_SYMS.map(([l,v])=>`<button type="button" class="m-btn" onclick="insMath('${iId}','${pId}',${JSON.stringify(v).replace(/"/g,'&quot;')})">${l}</button>`).join("")}</div>`;
     }
     window.insMath = (iId, pId, v) => {
       const e = $(iId); if (!e) return;
@@ -688,7 +519,7 @@
     };
 
     // =========================================================================
-    // 4. CAMERA & QR GỬI ẢNH TỪ ĐIỆN THOẠI SANG PC
+    // 4. CAMERA & QR GỬI ẢNH ĐIỆN THOẠI -> PC
     // =========================================================================
     let camStr = null, camFace = "environment", camCb = null;
     function stopCam() { if (camStr) { camStr.getTracks().forEach(t=>t.stop()); camStr=null; } }
@@ -716,7 +547,7 @@
     };
 
     // =========================================================================
-    // 5. BỘ TÁCH ĐỀ WORD/TEXT & BỘ QUÉT BAREM (HỖ TRỢ CÔNG THỨC $LaTeX$)
+    // 5. BỘ TÁCH ĐỀ WORD/TEXT & BỘ QUÉT BAREM
     // =========================================================================
     function detectSec(line) {
       const s = line.trim();
@@ -731,9 +562,9 @@
     }
     const isNoise = l => /^[-–—*\s]*hết[-–—*\s.]*$/i.test(l.trim()) || /giám thị không giải thích|^trang\s+\d+|^họ\s*và\s*tên|^số\s*báo\s*danh/i.test(l.trim());
     function cleanHwText(raw) {
-      const clean = raw.replace(/__IMG_\d+__/g, "").split("\n").map(l=>l.trim()).filter(l=>l && !isNoise(l));
-      const idx = clean.findIndex(l => /^(?:Câu|Bài)\s+\d+/i.test(l));
-      return ((idx > 0 && idx <= 8) ? clean.slice(idx) : clean).join("\n").trim();
+      const cl = raw.replace(/__IMG_\d+__/g,"").split("\n").map(l=>l.trim()).filter(l=>l&&!isNoise(l));
+      const idx = cl.findIndex(l=>/^(?:Câu|Bài)\s+\d+/i.test(l));
+      return ((idx>0&&idx<=8)?cl.slice(idx):cl).join("\n").trim();
     }
     function normTf(str) {
       if (!str) return "";
@@ -744,10 +575,9 @@
     }
     function fmtShort(a) {
       let c = fixBrokenLatex(String(a||"")).replace(/\(\s*\d+(?:[.,]\d+)?\s*(?:điểm|đ)\s*\)/gi,"").trim();
-      // Chuyển phân số LaTeX đơn giản thành dạng gõ được (VD: $\frac{1}{2}$ -> 1/2)
       const fm = c.match(/^\$?\\d?frac\{(-?\d+)\}\{(-?\d+)\}\$?$/);
       if (fm) c = `${fm[1]}/${fm[2]}`;
-      c = c.replace(/^\$(.*)\$$/, "$1").trim();
+      c = c.replace(/^\$(.*)\$$/,"$1").trim();
       return /^-?\d+[.,]\d+$/.test(c) ? `${c.replace(".",",")}; ${c.replace(",",".")}` : c;
     }
 
@@ -769,7 +599,7 @@
         else if (/\[đúng\s*sai\]/i.test(body)) { forced="tf"; body=body.replace(/\[đúng\s*sai\]/ig,"").trim(); }
         else if (/\[trắc\s*nghiệm\]/i.test(body)) { forced="mc"; body=body.replace(/\[trắc\s*nghiệm\]/ig,"").trim(); }
 
-        // Hỗ trợ cả A. $x^2$ lẫn A.$\frac{1}{2}$ (không khoảng trắng sau dấu chấm)
+        // Hỗ trợ cả bố cục 1 cột lẫn 2 cột (A..C dòng 1, B..D dòng 2) và viết sát công thức A.$...$
         const mcM = [...body.matchAll(/(?:^|\n|\t|\s{2,})([A-D])\.\s*([\s\S]*?)(?=(?:\n|\t|\s{2,})[A-D]\.\s*|$)/g)];
         const hasMC = mcM.length >= 2 && mcM.some(m=>m[1]==="A") && mcM.some(m=>m[1]==="B");
         const tfM = [...body.matchAll(/(?:^|\n)\s*([a-d])[\)\.]\s*([^\n]+)/g)];
@@ -792,13 +622,13 @@
           }
         }
         if (type === "mc" && hasMC) {
-          qs.push({ id:uid("q"), type:"mc", text:normalizePlainMathText(body.slice(0,body.indexOf(mcM[0][0])).trim()), options:["A","B","C","D"].map(l=>normalizePlainMathText((mcM.find(m=>m[1]===l)?.[2]||"").trim())), images:qImgs, answer:answer.toUpperCase().match(/[A-D]/)?.[0]||"A", points:curQ.pts||0.25 });
+          qs.push({ id:uid("q"), type:"mc", text:normPlainMath(body.slice(0,body.indexOf(mcM[0][0])).trim()), options:["A","B","C","D"].map(l=>normPlainMath((mcM.find(m=>m[1]===l)?.[2]||"").trim())), images:qImgs, answer:answer.toUpperCase().match(/[A-D]/)?.[0]||"A", points:curQ.pts||0.25 });
         } else if (type === "tf") {
-          qs.push({ id:uid("q"), type:"tf", text:normalizePlainMathText((tfM.length?body.slice(0,body.indexOf(tfM[0][0])):body).trim()), options:["a","b","c","d"].map(l=>normalizePlainMathText((tfM.find(m=>m[1].toLowerCase()===l)?.[2]||"").trim())), images:qImgs, answer:normTf(answer)||"Đ,Đ,S,S", points:curQ.pts||1 });
+          qs.push({ id:uid("q"), type:"tf", text:normPlainMath((tfM.length?body.slice(0,body.indexOf(tfM[0][0])):body).trim()), options:["a","b","c","d"].map(l=>normPlainMath((tfM.find(m=>m[1].toLowerCase()===l)?.[2]||"").trim())), images:qImgs, answer:normTf(answer)||"Đ,Đ,S,S", points:curQ.pts||1 });
         } else if (type === "short") {
-          qs.push({ id:uid("q"), type:"short", text:normalizePlainMathText(body), options:[], images:qImgs, answer:fmtShort(answer), points:curQ.pts||0.5 });
+          qs.push({ id:uid("q"), type:"short", text:normPlainMath(body), options:[], images:qImgs, answer:fmtShort(answer), points:curQ.pts||0.5 });
         } else {
-          qs.push({ id:uid("q"), type:"essay", text:normalizePlainMathText(body), options:[], images:qImgs, answer:normalizePlainMathText(answer), points:curQ.pts||1.5 });
+          qs.push({ id:uid("q"), type:"essay", text:normPlainMath(body), options:[], images:qImgs, answer:normPlainMath(answer), points:curQ.pts||1.5 });
         }
         curQ = null;
       };
@@ -832,25 +662,23 @@
         for (const x of j.matchAll(/(?:^|[\s,;|])(?:Câu\s*)?(\d{1,3})\s*[:.\-–\)]?\s*([A-D])(?=$|[\s,;|.])/g)) m[Number(x[1])] = x[2];
         if (!Object.keys(m).length) {
           let ns=[], ls=[]; const fl = ()=>{ if(ns.length&&ns.length===ls.length) ns.forEach((n,i)=>m[n]=ls[i]); ns=[]; ls=[]; };
-          for (const t of j.split(/[\s\t|]+/).filter(Boolean)) {
-            if (/^\d{1,3}$/.test(t)) { if(ls.length) fl(); ns.push(Number(t)); } else if (/^[A-D]$/.test(t)) { if(ns.length) ls.push(t); } else if (/^(?:câu|đáp|án|bài)$/i.test(t) && ns.length && ls.length) fl();
-          }
+          for (const t of j.split(/[\s\t|]+/).filter(Boolean)) { if(/^\d{1,3}$/.test(t)){if(ls.length)fl();ns.push(+t);} else if(/^[A-D]$/.test(t)){if(ns.length)ls.push(t);} else if(/^(?:câu|đáp|án|bài)$/i.test(t)&&ns.length&&ls.length) fl(); }
           fl();
         }
         return m;
       };
-      const getTf = arr => { const m = {}; let ai=1; for (const b of arr.join("\n").split(/(?=^(?:Câu|Bài)\s+\d+)/gim).filter(Boolean)) { const hm = b.match(/^(?:Câu|Bài)\s+(\d+)/i), k = hm ? Number(hm[1]) : ai++; const n = normTf(b); if (n) m[k] = n; } return m; };
+      const getTf = arr => { const m={}; let ai=1; for(const b of arr.join("\n").split(/(?=^(?:Câu|Bài)\s+\d+)/gim).filter(Boolean)){ const hm=b.match(/^(?:Câu|Bài)\s+(\d+)/i), k=hm?+hm[1]:ai++, n=normTf(b); if(n) m[k]=n; } return m; };
       const getSh = arr => {
-        const m = {}; for (const l of arr) { const x = l.match(/^(?:Câu\s*)?(\d{1,3})\s*[:.\-–\)]\s*(.+)$/i); if (x) m[Number(x[1])] = fmtShort(x[2]); }
-        if (!Object.keys(m).length) { const cl = arr.filter(l=>!/^(?:câu|đáp\s*án|stt|điểm)$/i.test(l)), qn=[]; let i=0; while(i<cl.length){ const nm=cl[i].match(/^(?:Câu\s*)?(\d{1,2})$/i); if(nm){qn.push(Number(nm[1]));i++;}else break; } if(qn.length && cl.length-i>=qn.length) qn.forEach((n,k)=>m[n]=fmtShort(cl[i+k])); }
+        const m={}; for(const l of arr){ const x=l.match(/^(?:Câu\s*)?(\d{1,3})\s*[:.\-–\)]\s*(.+)$/i); if(x) m[+x[1]]=fmtShort(x[2]); }
+        if (!Object.keys(m).length) { const cl=arr.filter(l=>!/^(?:câu|đáp\s*án|stt|điểm)$/i.test(l)), qn=[]; let i=0; while(i<cl.length){ const nm=cl[i].match(/^(?:Câu\s*)?(\d{1,2})$/i); if(nm){qn.push(+nm[1]);i++;}else break; } if(qn.length&&cl.length-i>=qn.length) qn.forEach((n,k)=>m[n]=fmtShort(cl[i+k])); }
         return m;
       };
       const getEs = arr => {
-        const m = {}; let ai=1;
-        for (const b of arr.join("\n").split(/(?=^(?:Câu|Bài)\s+\d+)/gim).filter(Boolean)) {
-          const hm = b.match(/^(?:Câu|Bài)\s+(\d+)\s*(?:\(([^)]*)\))?\s*[:.\-–]?\s*([\s\S]*)$/i), k = hm ? Number(hm[1]) : ai++, text = (hm ? hm[3] : b).trim();
-          let pts = null; if (hm?.[2]) { const pm = hm[2].match(/(\d+(?:[.,]\d+)?)/); if(pm) pts=Number(pm[1].replace(",",".")); }
-          if (text) m[k] = { text, pts };
+        const m={}; let ai=1;
+        for(const b of arr.join("\n").split(/(?=^(?:Câu|Bài)\s+\d+)/gim).filter(Boolean)){
+          const hm=b.match(/^(?:Câu|Bài)\s+(\d+)\s*(?:\(([^)]*)\))?\s*[:.\-–]?\s*([\s\S]*)$/i), k=hm?+hm[1]:ai++, text=(hm?hm[3]:b).trim();
+          let pts=null; if(hm?.[2]){ const pm=hm[2].match(/(\d+(?:[.,]\d+)?)/); if(pm) pts=+pm[1].replace(",","."); }
+          if(text) m[k]={text,pts};
         }
         return m;
       };
@@ -927,8 +755,7 @@
 
     function initCanvas() {
       const c = $("ed-canvas"); if (!c) return;
-      const ctx = c.getContext("2d");
-      const pt = e => { const r = c.getBoundingClientRect(); return { x:(e.clientX-r.left)*(c.width/r.width), y:(e.clientY-r.top)*(c.height/r.height) }; };
+      const ctx = c.getContext("2d"), pt = e => { const r = c.getBoundingClientRect(); return { x:(e.clientX-r.left)*(c.width/r.width), y:(e.clientY-r.top)*(c.height/r.height) }; };
       c.onpointerdown = e => {
         e.preventDefault(); c.setPointerCapture(e.pointerId);
         const ed = S.ed, p = pt(e); ed.hist.push(c.toDataURL("image/jpeg",.9)); if(ed.hist.length>15) ed.hist.shift();
@@ -975,14 +802,14 @@
           files = [...qImgs, ...sImgs].map(x => urlToB64(x.src));
           const maxP = esQs.reduce((a,q)=>a+(Number(q.points)||0), 0);
           const det = esQs.map(q=>`- Câu ${q.qNum} (Max ${q.points||1}đ): ${q.text}\n  Barem: ${q.answer||"(Tự giải đối chiếu)"}\n  HS gõ: ${sub.answers?.[q.id]||"(Xem ảnh)"}\n  Ảnh HS: ${sImgs.filter(x=>x.qid===q.id).map(x=>x.label).join(", ")||"Không"}`).join("\n\n");
-          prompt = `Chấm PHẦN TỰ LUẬN cho HS "${sub.studentName}" (Đề: ${par?.title}, Max ${maxP}đ).\nThứ tự ảnh gửi kèm: ${[...qImgs,...sImgs].map((x,i)=>`Ảnh ${i+1}: ${x.label}`).join(" | ")||"Không"}.\n\n${det}\n\nTrả lời ngắn gọn bằng tiếng Việt theo 3 mục: 1. Điểm đề xuất (X/${maxP}, chia từng câu) 2. Lỗi sai cụ thể 3. Nhận xét động viên.`;
+          prompt = `Chấm PHẦN TỰ LUẬN cho HS "${sub.studentName}" (Đề: ${par?.title}, Max ${maxP}đ).\nThứ tự ảnh: ${[...qImgs,...sImgs].map((x,i)=>`Ảnh ${i+1}: ${x.label}`).join(" | ")||"Không"}.\n\n${det}\n\nTrả lời ngắn gọn bằng tiếng Việt theo 3 mục: 1. Điểm đề xuất (X/${maxP}, chia từng câu) 2. Lỗi sai cụ thể 3. Nhận xét động viên.`;
         } else {
           const pImgs = (par?.attachments||[]).slice(0,3), sImgs = ed.orig.slice(0,5);
           files = [...pImgs, ...sImgs.map(x=>x.src)].map(urlToB64);
           const notes = [...pImgs.map((_,i)=>`Ảnh ${i+1}: Đề bài`), ...sImgs.map((x,i)=>`Ảnh ${pImgs.length+i+1}: Bài HS (${x.label})`)].join(" | ");
           prompt = `Chấm bài tập "${par?.title}" cho HS "${sub.studentName}". Thứ tự ảnh: ${notes||"Không"}.\nĐề: ${par?.desc||"(Xem ảnh đề)"}\nBarem: ${par?.answerKey||"(Tự giải đối chiếu)"}\nHS gõ: ${sub.textAnswer||"(Xem ảnh)"}\n\nTrả lời ngắn gọn tiếng Việt: 1. Điểm đề xuất (X/10) 2. Lỗi sai cụ thể 3. Nhận xét động viên.`;
         }
-        const rep = await callGemini(prompt, files, false);
+        const rep = fixBrokenLatex(await callGemini(prompt, files, false));
         box.dataset.rep = rep;
         box.innerHTML = `<div class="font-black text-indigo-800">🤖 Gợi ý AI:</div><div class="whitespace-pre-wrap max-h-48 overflow-y-auto">${esc(rep)}</div><button onclick="useAiFb()" class="px-3 py-1 rounded-lg bg-indigo-600 text-white font-bold text-xs">⬇️ Chép điểm & nhận xét</button>`;
         renderMath(box);
@@ -1025,13 +852,9 @@
     };
 
     // =========================================================================
-    // 7. TỰ CHẤM KHÁCH QUAN (SO KHỚP CẢ PHÂN SỐ / SỐ THẬP PHÂN) & XEM CHI TIẾT
+    // 7. TỰ CHẤM KHÁCH QUAN & XEM CHI TIẾT BÀI THI
     // =========================================================================
-    function normShortVal(v) {
-      let s = String(v || "").trim().toLowerCase().replace(/\$/g, "").replace(/\s+/g, "").replace(/,/g, ".");
-      s = s.replace(/\\d?frac\{(-?\d+)\}\{(-?\d+)\}/g, "$1/$2");
-      return s;
-    }
+    const normSh = v => String(v||"").trim().toLowerCase().replace(/\$/g,"").replace(/\s+/g,"").replace(/,/g,".").replace(/\\d?frac\{(-?\d+)\}\{(-?\d+)\}/g,"$1/$2");
     function gradeObj(ex, ans) {
       let sc = 0; const det = {};
       (ex.questions||[]).forEach(q => {
@@ -1042,27 +865,24 @@
           let r=0; for(let i=0;i<4;i++) if(st[i]&&st[i]===k[i]) r++;
           det[q.id] = +(p*(r===4?1:r===3?.5:r===2?.25:r===1?.1:0)).toFixed(2);
         } else if (q.type==="short") {
-          const stu = normShortVal(a);
-          const keys = String(q.answer||"").split(";").map(normShortVal).filter(Boolean);
-          // Nếu là phân số a/b thì tự đối chiếu luôn giá trị số thập phân gần đúng
-          const toNum = x => { const fm = x.match(/^(-?\d+)\/(-?\d+)$/); return fm ? (+fm[1] / +fm[2]) : Number(x); };
-          const ok = stu !== "" && keys.some(k => k === stu || (Number.isFinite(toNum(stu)) && Number.isFinite(toNum(k)) && Math.abs(toNum(stu) - toNum(k)) < 1e-6));
-          det[q.id] = ok ? p : 0;
+          const stu = normSh(a), keys = String(q.answer||"").split(";").map(normSh).filter(Boolean);
+          const toN = x => { const fm = x.match(/^(-?\d+)\/(-?\d+)$/); return fm ? (+fm[1]/+fm[2]) : Number(x); };
+          det[q.id] = (stu !== "" && keys.some(k => k===stu || (Number.isFinite(toN(stu)) && Number.isFinite(toN(k)) && Math.abs(toN(stu)-toN(k))<1e-6))) ? p : 0;
         }
         sc += det[q.id] || 0;
       });
       return { autoScore: +sc.toFixed(2), det };
     }
 
-    async function regradeExamSubs(ex, showToast=true) {
+    async function regradeExamSubs(ex, showT=true) {
       const subs = S.examSubs.filter(s => s.examId === ex.id); if (!subs.length) return 0;
-      const hasEssay = (ex.questions||[]).some(q => q.type === "essay");
+      const hasE = (ex.questions||[]).some(q => q.type === "essay");
       await Promise.all(subs.map(sub => {
         const { autoScore, det } = gradeObj(ex, sub.answers || {});
         const totalScore = +(autoScore + (sub.essayScore != null ? Number(sub.essayScore) : 0)).toFixed(2);
-        return dbSave("examSubs", sub.id, { ...sub, autoScore, essayScore: hasEssay ? sub.essayScore : 0, detailScores: det, totalScore, regradedAt: Date.now() });
+        return dbSave("examSubs", sub.id, { ...sub, autoScore, essayScore: hasE ? sub.essayScore : 0, detailScores: det, totalScore, regradedAt: Date.now() });
       }));
-      if (showToast) toast(`🔄 Đã chấm lại điểm cho ${subs.length} bài nộp!`, "success");
+      if (showT) toast(`🔄 Đã chấm lại điểm cho ${subs.length} bài nộp!`, "success");
       return subs.length;
     }
     window.regradeExam = async id => { const ex = S.exams.find(e=>e.id===id); if(ex && !(await regradeExamSubs(ex,true))) toast("Chưa có bài nộp nào.","info"); };
@@ -1354,7 +1174,7 @@
       if (!S.grades.length) return toast("Tạo Khối lớp trước!","warn");
       S.editHwId = hwId; const hw = hwId ? S.homeworks.find(x=>x.id===hwId) : null;
       S.hwFormImgs = hw ? [...(hw.attachments||[])] : [];
-      openModal(hw ? "✏️ Sửa bài tập & Barem" : "📝 Giao bài tập (Word OMML + Ảnh/PDF + Barem AI)", `<form onsubmit="saveHw(event)" class="space-y-3" onpaste="pasteHwFormImg(event)">
+      openModal(hw ? "✏️ Sửa bài tập & Barem" : "📝 Giao bài tập (Word + Ảnh/PDF + Barem AI)", `<form onsubmit="saveHw(event)" class="space-y-3" onpaste="pasteHwFormImg(event)">
         <div class="grid sm:grid-cols-3 gap-2.5">
           <div><label class="block text-xs font-black mb-1">Khối</label><select id="hw-g" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm">${S.grades.map(g=>`<option value="${g.id}" ${hw?.gradeId===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></div>
           <div><label class="block text-xs font-black mb-1">Tiêu đề *</label><input id="hw-t" required value="${esc(hw?.title||"")}" placeholder="VD: BTVN Tuần 5" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
@@ -1364,7 +1184,7 @@
         <div class="p-3 rounded-2xl bg-violet-50 border border-violet-200 space-y-2">
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-xs font-black text-violet-900 mr-1">⚡ Đề bài:</span>
-            <label class="btn-3d px-2.5 py-1.5 rounded-xl bg-sky-600 text-white font-black text-xs cursor-pointer">📄 Word Đề (.docx — giữ công thức)<input type="file" accept=".docx" class="hidden" onchange="impHwDocx(this.files[0]);this.value=''" /></label>
+            <label class="btn-3d px-2.5 py-1.5 rounded-xl bg-sky-600 text-white font-black text-xs cursor-pointer">📄 Word (.docx)<input type="file" accept=".docx" class="hidden" onchange="impHwDocx(this.files[0]);this.value=''" /></label>
             <label class="btn-3d px-2.5 py-1.5 rounded-xl bg-indigo-600 text-white font-black text-xs cursor-pointer">🤖 AI đọc Ảnh/PDF<input type="file" accept="image/*,.pdf,application/pdf" multiple class="hidden" onchange="impHwAi(this.files);this.value=''" /></label>
             <label class="btn-3d px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white font-black text-xs cursor-pointer">🖼️ Thêm ảnh đề<input type="file" accept="image/*" multiple class="hidden" onchange="addHwAtts(this.files);this.value=''" /></label>
           </div>
@@ -1375,13 +1195,13 @@
         </div>
         <div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
           <div class="flex flex-wrap items-center gap-1.5">
-            <span class="text-xs font-black text-amber-900 mr-1">🔑 Barem / Đáp án mẫu:</span>
+            <span class="text-xs font-black text-amber-900 mr-1">🔑 Barem:</span>
             <label class="btn-3d px-2.5 py-1.5 rounded-xl bg-amber-500 text-white font-black text-xs cursor-pointer">📑 Word Barem<input type="file" accept=".docx" class="hidden" onchange="impHwBaremDocx(this.files[0]);this.value=''" /></label>
-            <label class="btn-3d px-2.5 py-1.5 rounded-xl bg-fuchsia-600 text-white font-black text-xs cursor-pointer">🤖 AI đọc Barem (Ảnh/PDF)<input type="file" accept="image/*,.pdf,application/pdf" multiple class="hidden" onchange="impHwBaremAi(this.files);this.value=''" /></label>
+            <label class="btn-3d px-2.5 py-1.5 rounded-xl bg-fuchsia-600 text-white font-black text-xs cursor-pointer">🤖 AI đọc Barem<input type="file" accept="image/*,.pdf,application/pdf" multiple class="hidden" onchange="impHwBaremAi(this.files);this.value=''" /></label>
             <button type="button" onclick="aiGenHwBarem()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-indigo-600 text-white font-black text-xs">✨ AI tự giải tạo Barem</button>
           </div>
           <textarea id="hw-k" rows="4" placeholder="Đáp án chi tiết & thang điểm 10..." class="w-full p-2.5 rounded-xl border border-amber-300 bg-white text-sm">${esc(hw?.answerKey||"")}</textarea>
-          <label class="inline-flex items-center gap-2 text-xs font-black text-amber-900 cursor-pointer"><input id="hw-sh" type="checkbox" ${hw?.showAnswers!==false?"checked":""} class="accent-violet-600" /> Cho học sinh xem đáp án mẫu sau khi thầy đã chấm điểm</label>
+          <label class="inline-flex items-center gap-2 text-xs font-black text-amber-900 cursor-pointer"><input id="hw-sh" type="checkbox" ${hw?.showAnswers!==false?"checked":""} class="accent-violet-600" /> Cho học sinh xem đáp án mẫu sau khi thầy đã chấm</label>
         </div>
         <button class="btn-3d w-full py-2.5 rounded-2xl bg-violet-600 text-white font-black">💾 Lưu & Giao bài tập</button>
       </form>`, "max-w-3xl");
@@ -1397,37 +1217,31 @@
         const {text,images,eqCount,legacyMathCount} = await extractDocxFull(f);
         $("hw-d").value = cleanHwText(text); updMathPv("hw-d","hw-d-pv");
         if(images.length){ S.hwFormImgs.push(...images); renHwAtts(); }
-        setBoxStatus("hw-ai-st", legacyMathCount ? "warn" : "ok", `✅ Đã nhập Word (${eqCount} công thức, ${images.length} ảnh).${legacyMathCount?` ⚠️ Có ${legacyMathCount} đối tượng MathType/WMF cũ không đọc trực tiếp được — nên xuất sang PDF rồi dùng AI đọc Ảnh/PDF.`:""}`);
-      } catch(e){ setBoxStatus("hw-ai-st","err","❌ "+esc(e.message)); }
+        setBoxSt("hw-ai-st", legacyMathCount?"warn":"ok", `✅ Đã nhập Word (${eqCount} công thức, ${images.length} ảnh).${legacyMathCount?` ⚠️ Có ${legacyMathCount} công thức MathType cũ — nên xuất Word ra PDF rồi bấm AI đọc Ảnh/PDF.`:""}`);
+      } catch(e){ setBoxSt("hw-ai-st","err","❌ "+esc(e.message)); }
     };
     window.impHwAi = async fs => {
       if (!fs?.length) return;
-      setBoxStatus("hw-ai-st", "load", "🤖 AI đang đọc tệp PDF/Ảnh đề bài tập...");
+      setBoxSt("hw-ai-st","load","🤖 AI đang đọc đề bài tập...");
       try {
-        const files = await prepAiFiles(fs);
-        const r = await callGemini("Trích xuất nguyên văn nội dung đề bài tập này (bỏ phần đầu trường/lớp/tên học sinh), mọi công thức toán/hóa/lý (phân số, căn, mũ...) viết chuẩn LaTeX đặt trong $...$. Chỉ trả về nội dung đề.", files, false);
+        const r = await callGemini("Trích xuất nguyên văn đề bài tập (bỏ đầu trang trường/lớp). Mọi công thức, tập hợp (dùng \\{ và \\}), phân số, căn, mũ viết chuẩn LaTeX đặt trong $...$.", await prepAiFiles(fs), false);
         $("hw-d").value = fixBrokenLatex(r.trim()); updMathPv("hw-d","hw-d-pv");
         for (const f of Array.from(fs)) if (f.type.startsWith("image/")) S.hwFormImgs.push(await compressImg(f,850,.68));
-        renHwAtts();
-        setBoxStatus("hw-ai-st", "ok", "✅ AI đã trích xuất xong đề bài tập kèm công thức!");
-      } catch(e){ setBoxStatus("hw-ai-st", "err", "❌ " + esc(e.message)); }
+        renHwAtts(); setBoxSt("hw-ai-st","ok","✅ AI đã trích xuất xong đề bài tập!");
+      } catch(e){ setBoxSt("hw-ai-st","err","❌ "+esc(e.message)); }
     };
-    window.impHwBaremDocx = async f => { if(!f) return; try { const {text}=await extractDocxFull(f); $("hw-k").value=text.replace(/__IMG_\d+__/g,"").trim(); toast("Đã nhập Word Barem!","success"); } catch(e){ setBoxStatus("hw-ai-st","err","❌ "+esc(e.message)); } };
+    window.impHwBaremDocx = async f => { if(!f) return; try { const {text}=await extractDocxFull(f); $("hw-k").value=text.replace(/__IMG_\d+__/g,"").trim(); toast("Đã nhập Word Barem!","success"); } catch(e){ setBoxSt("hw-ai-st","err","❌ "+esc(e.message)); } };
     window.impHwBaremAi = async fs => {
       if (!fs?.length) return;
-      setBoxStatus("hw-ai-st", "load", "🤖 AI đang đọc Barem từ Ảnh/PDF...");
-      try {
-        const files = await prepAiFiles(fs);
-        const r = await callGemini("Trích xuất chi tiết đáp án và biểu điểm (barem) trong tài liệu này bằng tiếng Việt, công thức đặt trong $...$.", files, false);
-        $("hw-k").value = fixBrokenLatex(r.trim());
-        setBoxStatus("hw-ai-st", "ok", "✅ AI đã đọc xong Barem bài tập!");
-      } catch(e){ setBoxStatus("hw-ai-st", "err", "❌ " + esc(e.message)); }
+      setBoxSt("hw-ai-st","load","🤖 AI đang đọc Barem...");
+      try { const r=await callGemini("Trích xuất đáp án & biểu điểm chi tiết bằng tiếng Việt, công thức đặt trong $...$.", await prepAiFiles(fs), false); $("hw-k").value=fixBrokenLatex(r.trim()); setBoxSt("hw-ai-st","ok","✅ AI đã đọc xong Barem!"); }
+      catch(e){ setBoxSt("hw-ai-st","err","❌ "+esc(e.message)); }
     };
     window.aiGenHwBarem = async () => {
       const desc = $("hw-d").value.trim(); if (!desc && !S.hwFormImgs.length) return toast("Nhập đề hoặc thêm ảnh đề trước!","warn");
-      setBoxStatus("hw-ai-st", "load", "✨ AI đang giải bài & lập Barem thang 10...");
-      try { const r = await callGemini(`Giải chi tiết bài tập THCS sau và lập Barem chấm điểm thang 10 theo từng câu/bước (dùng $...$ cho công thức):\n${desc}`, S.hwFormImgs.slice(0,4).map(urlToB64), false); $("hw-k").value = fixBrokenLatex(r.trim()); setBoxStatus("hw-ai-st", "ok", "✅ AI đã tạo xong Barem thang 10!"); }
-      catch(e){ setBoxStatus("hw-ai-st", "err", "❌ " + esc(e.message)); }
+      setBoxSt("hw-ai-st","load","✨ AI đang giải bài & lập Barem thang 10...");
+      try { const r=await callGemini(`Giải chi tiết bài tập THCS sau và lập Barem chấm điểm thang 10 (dùng $...$ cho công thức):\n${desc}`, S.hwFormImgs.slice(0,4).map(urlToB64), false); $("hw-k").value=fixBrokenLatex(r.trim()); setBoxSt("hw-ai-st","ok","✅ AI đã tạo xong Barem thang 10!"); }
+      catch(e){ setBoxSt("hw-ai-st","err","❌ "+esc(e.message)); }
     };
     window.saveHw = async e => {
       e.preventDefault(); const id = S.editHwId || uid("hw"), old = S.homeworks.find(x=>x.id===id);
@@ -1469,7 +1283,7 @@
         </div>
         <div class="flex flex-wrap gap-4">
           <label class="inline-flex items-center gap-2 text-xs font-black text-violet-900 cursor-pointer"><input id="eb-sa" type="checkbox" ${ex?.showAnswers!==false?"checked":""} class="accent-violet-600" /> Cho học sinh xem lại đáp án & lời giải sau khi nộp</label>
-          ${subCnt ? `<label class="inline-flex items-center gap-2 text-xs font-black text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 cursor-pointer"><input id="eb-rg" type="checkbox" checked class="accent-emerald-600" /> Tự động chấm lại điểm cho ${subCnt} bài đã nộp khi lưu</label>` : ""}
+          ${subCnt ? `<label class="inline-flex items-center gap-2 text-xs font-black text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 cursor-pointer"><input id="eb-rg" type="checkbox" checked class="accent-emerald-600" /> Tự chấm lại điểm cho ${subCnt} bài đã nộp khi lưu</label>` : ""}
         </div>
 
         <div id="eb-ai-st" class="hidden"></div>
@@ -1502,7 +1316,7 @@
           <button type="button" onclick="addQ('essay')" class="px-2.5 py-1 rounded-xl bg-white border font-black text-xs">+ Tự luận</button>
           <button type="button" onclick="S.bQs=[];renBQs()" class="ml-auto px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 font-black text-xs">🧹 Xóa hết</button>
         </div>
-        <div class="text-[11px] font-bold text-slate-500">💡 Mẹo: dùng nút <b>🧮</b> trên mỗi câu để chèn công thức ($x^2$, $\frac{a}{b}$, $\sqrt{x}$), hoặc nhấn <b>Ctrl + V</b> để dán hình vẽ.</div>
+        <div class="text-[11px] font-bold text-slate-500">💡 Mẹo: bấm <b>🧮 Công thức</b> trên mỗi câu để chèn <code>{..}</code>, <code>∈</code>, <code>ℕ</code>, <code>x²</code>, <code>a/b</code>, <code>√</code>; hoặc <b>Ctrl + V</b> dán hình vẽ.</div>
         <div id="eb-ql" class="space-y-3"></div>
         <button onclick="saveEx()" class="btn-3d w-full py-2.5 rounded-2xl bg-emerald-500 text-white font-black">💾 Lưu & Cập nhật trực tiếp</button>
       </div>`, "max-w-4xl");
@@ -1515,18 +1329,18 @@
       try {
         const {text,images,eqCount,legacyMathCount} = await extractDocxFull(f);
         const p = parseExamText(text, images);
-        if(!p.length){ $("raw-ex-b").classList.remove("hidden"); $("raw-ex").value = text; return setBoxStatus("eb-ai-st","warn","⚠️ Chưa nhận diện được 'Câu 1:' — kiểm tra khung Dán đề."); }
+        if(!p.length){ $("raw-ex-b").classList.remove("hidden"); $("raw-ex").value = text; return setBoxSt("eb-ai-st","warn","⚠️ Chưa nhận diện được 'Câu 1:' — kiểm tra khung Dán đề."); }
         S.bQs.push(...p); renBQs();
         const ic = p.reduce((a,q)=>a+(q.images?.length||0),0);
-        setBoxStatus("eb-ai-st", legacyMathCount ? "warn" : "ok",
-          `✅ Đã tách ${p.length} câu từ Word (${eqCount} công thức Equation/mũ/chỉ số, ${ic} ảnh).` +
-          (legacyMathCount ? ` ⚠️ Phát hiện ${legacyMathCount} công thức MathType/WMF cũ không thể đọc trực tiếp từ Word — nếu thấy thiếu công thức ở chỗ đó, bạn hãy lưu Word thành PDF rồi bấm nút 🤖 AI tách từ Ảnh/PDF.` : ""));
-      } catch(e){ setBoxStatus("eb-ai-st","err","❌ "+esc(e.message)); }
+        setBoxSt("eb-ai-st", legacyMathCount?"warn":"ok",
+          `✅ Đã tách ${p.length} câu từ Word (${eqCount} công thức, ${ic} ảnh).` +
+          (legacyMathCount ? ` ⚠️ Có ${legacyMathCount} công thức MathType cũ (đã đánh dấu [Công thức MathType]) — hãy lưu Word thành PDF rồi dùng nút 🤖 AI tách từ Ảnh/PDF để đọc trọn vẹn các tập hợp/công thức này.` : ""));
+      } catch(e){ setBoxSt("eb-ai-st","err","❌ "+esc(e.message)); }
     };
 
     window.impBarDocx = async f => {
       if(!f) return; if(!S.bQs.length) return toast("Tải Đề lên trước khi tải Barem!","warn");
-      try { const {text}=await extractDocxFull(f); const cl=text.replace(/__IMG_\d+__/g,""); $("raw-bar").value=cl; const s=applyBaremText(cl,S.bQs), tot=s.mc+s.tf+s.short+s.essay; renBQs(); if(!tot){$("raw-bar-b").classList.remove("hidden"); setBoxStatus("eb-ai-st","err","⚠️ Chưa khớp tự động — kiểm tra khung Dán Barem.");} else setBoxStatus("eb-ai-st","ok",`✅ Cập nhật ${tot} đáp án (${s.mc} TN, ${s.tf} Đ/S, ${s.short} TLN, ${s.essay} TL).`); } catch(e){ setBoxStatus("eb-ai-st","err","❌ "+esc(e.message)); }
+      try { const {text}=await extractDocxFull(f); const cl=text.replace(/__IMG_\d+__/g,""); $("raw-bar").value=cl; const s=applyBaremText(cl,S.bQs), tot=s.mc+s.tf+s.short+s.essay; renBQs(); if(!tot){$("raw-bar-b").classList.remove("hidden"); setBoxSt("eb-ai-st","err","⚠️ Chưa khớp tự động — kiểm tra khung Dán Barem.");} else setBoxSt("eb-ai-st","ok",`✅ Cập nhật ${tot} đáp án (${s.mc} TN, ${s.tf} Đ/S, ${s.short} TLN, ${s.essay} TL).`); } catch(e){ setBoxSt("eb-ai-st","err","❌ "+esc(e.message)); }
     };
     window.applyRawBar = () => { const s=applyBaremText($("raw-bar").value, S.bQs), tot=s.mc+s.tf+s.short+s.essay; renBQs(); toast(tot?`Đã cập nhật ${tot} đáp án!`:"Chưa khớp được đáp án nào.", tot?"success":"warn"); };
 
@@ -1535,28 +1349,28 @@
       items: {
         type: "OBJECT",
         properties: {
-          type: { type: "STRING", enum: ["mc", "tf", "short", "essay"] },
+          type: { type: "STRING", enum: ["mc","tf","short","essay"] },
           text: { type: "STRING" },
           options: { type: "ARRAY", items: { type: "STRING" } },
           answer: { type: "STRING" },
           points: { type: "NUMBER" }
         },
-        required: ["type", "text", "options", "answer", "points"]
+        required: ["type","text","options","answer","points"]
       }
     };
 
     window.impExAi = async fs => {
       if (!fs?.length) return;
-      setBoxStatus("eb-ai-st", "load", `🤖 AI đang đọc ${fs.length} tệp Ảnh/PDF và chuyển toàn bộ công thức sang LaTeX...`);
+      setBoxSt("eb-ai-st","load",`🤖 AI đang đọc ${fs.length} tệp Ảnh/PDF và chuyển toàn bộ tập hợp, phân số, căn, mũ sang LaTeX...`);
       try {
         const files = await prepAiFiles(fs);
         const prompt = `Bóc tách toàn bộ câu hỏi trong đề thi đính kèm thành mảng JSON (bỏ tiêu đề trường, kỳ thi, thời gian, dòng "PHẦN I/II/III/IV", dòng "Hết").
-Yêu cầu đặc biệt về công thức Toán/KHTN:
-- Mọi phân số, căn thức, lũy thừa, chỉ số hóa học, ký hiệu góc/độ PHẢI viết bằng LaTeX chuẩn đặt trong cặp dấu $...$ (ví dụ: $\\frac{a}{b}$, $\\sqrt{x+1}$, $x^2$, $H_2SO_4$, $30^\\circ$).
-- Câu tự luận có nhiều ý a), b), c) vẫn đặt type là "essay" và gộp đủ các ý vào "text" (options để []).
-- Chỉ dùng type "tf" cho câu Đúng/Sai có 4 mệnh đề a, b, c, d (answer dạng "Đ,S,Đ,S").
-- Nếu là "short" có phân số, điền answer dạng gọn dễ gõ như "1/2; 0.5".
-- Nếu đề chưa có sẵn đáp án, tự giải chính xác để điền vào "answer".`;
+Quy tắc bắt buộc về công thức Toán/KHTN:
+- Mọi công thức, phân số, căn thức, lũy thừa, chỉ số, ký hiệu góc/độ viết bằng LaTeX chuẩn đặt trong cặp dấu $...$ (VD: $\\frac{a}{b}$, $\\sqrt{x}$, $2^3 \\cdot 3$).
+- RIÊNG TẬP HỢP: bắt buộc dùng \\{ và \\} trong LaTeX (VD: $\\{2; 3; 5; 7; 11\\}$, $\\{x \\in \\mathbb{N} / 1 < x \\le 5\\}$).
+- Chú ý đọc đúng thứ tự 4 phương án A, B, C, D kể cả khi đề xếp 2 cột (A, C ở trên; B, D ở dưới).
+- Câu tự luận có nhiều ý a), b), c) giữ type "essay" và gộp các ý vào "text" (options để []).
+- Chỉ dùng type "tf" cho câu Đúng/Sai 4 ý a, b, c, d. Nếu đề chưa có sẵn đáp án thì tự giải chính xác điền vào "answer".`;
         const rep = await callGemini(prompt, files, true, EXAM_SCHEMA);
         const arr = safeParseJson(rep, true);
         if (!arr.length) throw new Error("AI không tìm thấy câu hỏi nào trong tệp vừa tải.");
@@ -1572,31 +1386,26 @@ Yêu cầu đặc biệt về công thức Toán/KHTN:
           });
         });
         renBQs();
-        setBoxStatus("eb-ai-st", "ok", `✅ AI đã tách ${arr.length} câu hỏi chuẩn công thức LaTeX! Kiểm tra khung xem trước bên dưới từng câu (dán Ctrl+V nếu cần thêm hình vẽ).`);
-      } catch (e) {
-        setBoxStatus("eb-ai-st", "err", `❌ Lỗi nhập đề AI: ${esc(e.message)}`);
-      }
+        setBoxSt("eb-ai-st","ok",`✅ AI đã tách thành công ${arr.length} câu hỏi chuẩn công thức & tập hợp! Kiểm tra khung xem trước bên dưới từng câu.`);
+      } catch (e) { setBoxSt("eb-ai-st","err",`❌ Lỗi nhập đề AI: ${esc(e.message)}`); }
     };
 
     window.impBarAi = async fs => {
       if (!fs?.length) return;
       if (!S.bQs.length) return toast("Tải Đề lên trước khi quét Barem!","warn");
-      setBoxStatus("eb-ai-st", "load", `🤖 AI đang đọc Barem từ ${fs.length} tệp Ảnh/PDF...`);
+      setBoxSt("eb-ai-st","load",`🤖 AI đang đọc Barem từ ${fs.length} tệp Ảnh/PDF...`);
       try {
         const files = await prepAiFiles(fs);
         const list = S.bQs.map((q,i)=>`Câu ${i+1} (${q.type}): ${q.text.slice(0,80)}`).join("\n");
-        const rep = await callGemini(`Đọc đáp án/barem trong tài liệu đính kèm và khớp với danh sách câu hỏi sau:\n${list}\n\nTrả về 1 JSON object có key là số thứ tự câu ("1","2",...) và value là đáp án (mc: "A"-"D", tf: "Đ,S,Đ,S", short: đáp án ngắn, essay: hướng dẫn giải dùng LaTeX trong $...$).`, files, true);
+        const rep = await callGemini(`Đọc đáp án/barem trong tài liệu đính kèm và khớp với danh sách câu hỏi sau:\n${list}\n\nTrả về 1 JSON object có key là số câu ("1","2",...) và value là đáp án (mc: "A"-"D", tf: "Đ,S,Đ,S", short: đáp án ngắn, essay: hướng dẫn giải dùng $...$).`, files, true);
         const obj = safeParseJson(rep, false); let c = 0;
         Object.entries(obj || {}).forEach(([k,v])=>{
           const q=S.bQs[Number(k)-1]; if(!q||v==null) return;
-          const cleanV = fixBrokenLatex(String(v));
-          q.answer = q.type==="mc"?(cleanV.toUpperCase().match(/[A-D]/)?.[0]||q.answer):q.type==="tf"?(normTf(cleanV)||cleanV):q.type==="short"?fmtShort(cleanV):cleanV; c++;
+          const cv = fixBrokenLatex(String(v));
+          q.answer = q.type==="mc"?(cv.toUpperCase().match(/[A-D]/)?.[0]||q.answer):q.type==="tf"?(normTf(cv)||cv):q.type==="short"?fmtShort(cv):cv; c++;
         });
-        renBQs();
-        setBoxStatus("eb-ai-st", "ok", `✅ AI đã khớp thành công ${c} đáp án từ Barem!`);
-      } catch (e) {
-        setBoxStatus("eb-ai-st", "err", `❌ Lỗi AI đọc Barem: ${esc(e.message)}`);
-      }
+        renBQs(); setBoxSt("eb-ai-st","ok",`✅ AI đã khớp thành công ${c} đáp án từ Barem!`);
+      } catch (e) { setBoxSt("eb-ai-st","err",`❌ Lỗi AI đọc Barem: ${esc(e.message)}`); }
     };
 
     window.applyBK = () => {
@@ -1614,8 +1423,8 @@ Yêu cầu đặc biệt về công thức Toán/KHTN:
     window.updQOpt = (i, oi, v) => { S.bQs[i].options[oi] = v; updQPv(i); };
     window.updQPv = i => {
       const q = S.bQs[i], pv = $(`qpv_${i}`); if (!q || !pv) return;
-      const optStr = (q.type==="mc") ? `<div class="grid sm:grid-cols-2 gap-1 mt-1 text-[11px]">${["A","B","C","D"].map((l,oi)=>q.options?.[oi]?`<span><b>${l}.</b> ${esc(q.options[oi])}</span>`:"").join("")}</div>`
-        : (q.type==="tf") ? `<div class="mt-1 text-[11px] space-y-0.5">${["a","b","c","d"].map((l,oi)=>q.options?.[oi]?`<div><b>${l})</b> ${esc(q.options[oi])}</div>`:"").join("")}</div>` : "";
+      const optStr = q.type==="mc" ? `<div class="grid sm:grid-cols-2 gap-1 mt-1 text-[11px]">${["A","B","C","D"].map((l,oi)=>q.options?.[oi]?`<span><b>${l}.</b> ${esc(q.options[oi])}</span>`:"").join("")}</div>`
+        : q.type==="tf" ? `<div class="mt-1 text-[11px] space-y-0.5">${["a","b","c","d"].map((l,oi)=>q.options?.[oi]?`<div><b>${l})</b> ${esc(q.options[oi])}</div>`:"").join("")}</div>` : "";
       pv.innerHTML = `<div class="whitespace-pre-wrap">${esc(q.text || "")}</div>${optStr}`;
       renderMath(pv);
     };
@@ -1626,13 +1435,13 @@ Yêu cầu đặc biệt về công thức Toán/KHTN:
         <div class="flex flex-wrap justify-between items-center gap-2">
           <div class="flex items-center gap-1.5"><span class="font-black text-xs text-violet-800">Câu ${i+1}</span>
             <select onchange="updQ(${i},'type',this.value)" class="px-2 py-0.5 rounded-lg border bg-white text-xs font-black"><option value="mc" ${q.type==="mc"?"selected":""}>Trắc nghiệm</option><option value="tf" ${q.type==="tf"?"selected":""}>Đúng/Sai</option><option value="short" ${q.type==="short"?"selected":""}>Trả lời ngắn</option><option value="essay" ${q.type==="essay"?"selected":""}>Tự luận</option></select>
-            <button type="button" onclick="$('qmb_${i}').classList.toggle('hidden')" class="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-800 font-black text-xs" title="Mở thanh công thức">🧮 Công thức</button>
+            <button type="button" onclick="$('qmb_${i}').classList.toggle('hidden')" class="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-800 font-black text-xs">🧮 Công thức</button>
             <label class="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 font-black text-xs cursor-pointer">🖼️ Ảnh<input type="file" accept="image/*" multiple class="hidden" onchange="addQImg(${i},this.files);this.value=''" /></label>
           </div>
           <div class="flex items-center gap-2"><label class="text-xs font-bold">Điểm <input type="number" step="0.25" value="${q.points||1}" oninput="updQ(${i},'points',this.value)" class="w-14 px-1 py-0.5 rounded border bg-white text-center font-black" /></label><button type="button" onclick="S.bQs.splice(${i},1);renBQs()" class="text-rose-600 font-black text-xs">🗑️</button></div>
         </div>
         <div id="qmb_${i}" class="hidden">${mathBar(`qt_${i}`, `qpv_${i}`)}</div>
-        <textarea id="qt_${i}" rows="${q.type==="essay"?3:2}" oninput="updQ(${i},'text',this.value)" placeholder="Nội dung câu hỏi (dùng $...$ cho công thức Toán/KHTN)..." class="w-full p-2 rounded-xl border text-sm font-semibold bg-white">${esc(q.text)}</textarea>
+        <textarea id="qt_${i}" rows="${q.type==="essay"?3:2}" oninput="updQ(${i},'text',this.value)" placeholder="Nội dung câu hỏi (dùng $...$ cho công thức, tập hợp dùng $\\{...\\}$)..." class="w-full p-2 rounded-xl border text-sm font-semibold bg-white">${esc(q.text)}</textarea>
         ${(q.images||[]).length?`<div class="flex flex-wrap gap-2">${q.images.map((s,k)=>`<div class="relative"><img src="${s}" onclick="zoomImg(this.src)" class="h-20 rounded-lg border bg-white cursor-zoom-in" /><button type="button" onclick="S.bQs[${i}].images.splice(${k},1);renBQs()" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-500 text-white text-[10px]">✕</button></div>`).join("")}</div>`:""}
         ${q.type==="mc"?`<div class="grid sm:grid-cols-2 gap-1.5">${["A","B","C","D"].map((l,oi)=>`<input value="${esc(q.options?.[oi]||"")}" oninput="updQOpt(${i},${oi},this.value)" placeholder="Đáp án ${l}" class="px-2.5 py-1 rounded-lg border text-xs font-bold bg-white" />`).join("")}</div><div class="flex gap-3 text-xs font-black text-emerald-700"><span>🔑</span>${["A","B","C","D"].map(l=>`<label><input type="radio" name="ba_${i}" ${q.answer===l?"checked":""} onchange="updQ(${i},'answer','${l}')" /> ${l}</label>`).join("")}</div>`
         :q.type==="tf"?`<div class="space-y-1">${["a","b","c","d"].map((l,oi)=>`<input value="${esc(q.options?.[oi]||"")}" oninput="updQOpt(${i},${oi},this.value)" placeholder="Ý ${l}) ..." class="w-full px-2.5 py-1 rounded-lg border text-xs font-bold bg-white" />`).join("")}</div><div class="text-xs font-black text-emerald-700">🔑 4 ý: <input value="${esc(q.answer)}" oninput="updQ(${i},'answer',this.value)" class="px-2 py-0.5 rounded border bg-white w-28" /></div>`
@@ -1690,9 +1499,9 @@ Yêu cầu đặc biệt về công thức Toán/KHTN:
     window.saveAi = () => { localStorage.setItem("lhts_gemini_key",$("ai-k").value.trim()); localStorage.setItem("lhts_gemini_model",$("ai-m").value.trim()||"gemini-4-hydrogen"); toast("Đã lưu cấu hình AI!","success"); };
     window.testAiConn = async () => {
       saveAi();
-      setBoxStatus("ai-test-st", "load", "⏳ Đang gửi yêu cầu kiểm tra tới Gemini API...");
-      try { const rep = await callGemini("Trả lời đúng 1 từ: OK", [], false); setBoxStatus("ai-test-st", "ok", `✅ Kết nối thành công với model "${esc(getAiCfg().model)}"! Phản hồi: ${esc(rep.slice(0,40))}`); }
-      catch (e) { setBoxStatus("ai-test-st", "err", `❌ ${esc(e.message)}`); }
+      setBoxSt("ai-test-st","load","⏳ Đang kiểm tra kết nối Gemini API...");
+      try { const rep = await callGemini("Trả lời đúng 1 từ: OK", [], false); setBoxSt("ai-test-st","ok",`✅ Kết nối thành công với model "${esc(getAiCfg().model)}"! Phản hồi: ${esc(rep.slice(0,40))}`); }
+      catch (e) { setBoxSt("ai-test-st","err",`❌ ${esc(e.message)}`); }
     };
     window.chCred = async e => { e.preventDefault(); if($("co").value!==S.settings.password) return toast("Sai mật khẩu cũ!","error"); const username=$("cu").value.trim(), password=$("cp").value.trim(); await dbSave("settings","config",{username,password}); S.settings={username,password}; toast("Đã đổi mật khẩu!","success"); render(); };
 
@@ -1709,13 +1518,13 @@ Yêu cầu đặc biệt về công thức Toán/KHTN:
     window.pushMob = async () => { await dbSave("transfers",S.mCode,{images:[...S.mBuf],updatedAt:Date.now()}); toast("🎉 Đã gửi sang PC!","success"); };
 
     window.seedData = async () => {
-      if(!(await confirmBox("Tạo dữ liệu mẫu?","Tạo Khối 6–9 (6666–9999) và 1 đề mẫu đủ 4 dạng có phân số, căn, số mũ.","✨"))) return;
+      if(!(await confirmBox("Tạo dữ liệu mẫu?","Tạo Khối 6–9 (6666–9999) và 1 đề mẫu có tập hợp, phân số, căn, số mũ.","✨"))) return;
       for(const [id,n,p,ic] of [["gr_6","Khối 6","6666","🌱"],["gr_7","Khối 7","7777","🚀"],["gr_8","Khối 8","8888","⚡"],["gr_9","Khối 9","9999","🏆"]]) await dbSave("grades",id,{name:n,passcode:p,icon:ic,desc:"Toán & KHTN"});
-      await dbSave("exams","ex_demo_8",{gradeId:"gr_8",title:"Đề mẫu Toán 8 (Phân số, Căn, Mũ)",duration:20,maxViolations:3,showAnswers:true,graceMinutes:5,questions:[
-        {id:"q1",type:"mc",text:"Giá trị của biểu thức $A = \\frac{\\sqrt{16} + 2^3}{3}$ là:",options:["$2$","$4$","$\\frac{10}{3}$","$6$"],images:[],answer:"B",points:2},
-        {id:"q2",type:"tf",text:"Xét các khẳng định về số mũ và căn thức:",options:["$\\sqrt{25} = 5$","$2^3 = 6$","$\\frac{1}{2} + \\frac{1}{4} = \\frac{3}{4}$","$x^0 = 1$ với mọi $x \\ne 0$"],images:[],answer:"Đ,S,Đ,Đ",points:3},
-        {id:"q3",type:"short",text:"Giải phương trình $2x - 1 = 0$ (nhập phân số hoặc số thập phân):",options:[],images:[],answer:"1/2; 0.5",points:2},
-        {id:"q4",type:"essay",text:"Rút gọn và tính giá trị biểu thức:\na) $B = \\sqrt{9} + \\left(\\frac{1}{2}\\right)^2$\nb) Giải phương trình $\\frac{x - 1}{2} = 3$",options:[],images:[],answer:"a) $B = 3 + \\frac{1}{4} = \\frac{13}{4}$ (1,5đ)\nb) $x - 1 = 6 \\Rightarrow x = 7$ (1,5đ)",points:3}
+      await dbSave("exams","ex_demo_6",{gradeId:"gr_6",title:"Đề mẫu Toán 6 (Tập hợp, Lũy thừa, Phân số)",duration:20,maxViolations:3,showAnswers:true,graceMinutes:5,questions:[
+        {id:"q1",type:"mc",text:"Tập hợp nào sau đây chỉ gồm các số nguyên tố?",options:["$\\{2; 3; 5; 7; 11\\}$","$\\{2; 3; 4; 5; 7; 9\\}$","$\\{1; 3; 5; 7; 9\\}$","$\\{x \\in \\mathbb{N} / 1 < x \\le 5\\}$"],images:[],answer:"A",points:2.5},
+        {id:"q2",type:"mc",text:"Cách phân tích $24$ ra thừa số nguyên tố đúng là:",options:["$24 = 3 \\cdot 8$","$24 = 2 \\cdot 3 \\cdot 4$","$24 = 2^2 \\cdot 6$","$24 = 2^3 \\cdot 3$"],images:[],answer:"D",points:2.5},
+        {id:"q3",type:"short",text:"Tính giá trị biểu thức $A = \\frac{\\sqrt{16} + 2^3}{3}$:",options:[],images:[],answer:"4",points:2},
+        {id:"q4",type:"essay",text:"Tìm số nguyên $x$ biết:\na) $2x - 6 = 4$\nb) $3(x - 1) = 9$",options:[],images:[],answer:"a) $x = 5$ (1,5đ)\nb) $x = 4$ (1,5đ)",points:3}
       ],createdAt:Date.now(),updatedAt:Date.now()});
       toast("Đã tạo dữ liệu mẫu!","success");
     };
