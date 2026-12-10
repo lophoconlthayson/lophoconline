@@ -111,7 +111,7 @@
       ex: null, exTimer: null, exLeft: 0, exAns: {}, exImgs: {}, exViols: [], exAway: null, exLastWarn: 0, exGrace: false, exGraceInt: null, exSubmitting: false,
       trUnsub: null, trPoll: null,
       bQs: [], editExId: null, hwFormImgs: [], editHwId: null, hwBuf: [],
-      ed: null, reviewSubId: null, mCode: "", mBuf: []
+      ed: null, reviewSubId: null, mCode: "", mBuf: [], lastAiModel: ""
     };
 
     const $ = id => document.getElementById(id);
@@ -657,30 +657,78 @@
       return p;
     }
 
+    const AI_FALLBACK_MODELS = ["gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
+    const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+
     async function callGemini(prompt, files=[], jsonMode=false, schema=null) {
       const { key, model } = getAiCfg();
       if (!key) throw new Error("Chưa nhập Gemini API Key trong tab ⚙️ Cài đặt & AI.");
       const parts = [{ text: prompt }, ...files.map(f => ({ inline_data: { mime_type: f.mime, data: f.b64 } }))];
-      const req = async useS => {
+      const candidates = [model, ...AI_FALLBACK_MODELS.filter(m => m !== model)];
+
+      const reqModel = async (curModel, useS) => {
         const body = { contents: [{ parts }] };
         if (jsonMode) { body.generationConfig = { responseMimeType: "application/json", temperature: 0.1 }; if (useS && schema) body.generationConfig.responseSchema = schema; }
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body) });
-        return { r, j: await r.json() };
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(curModel)}:generateContent?key=${encodeURIComponent(key)}`, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body) });
+        const j = await r.json().catch(() => ({}));
+        return { r, j };
       };
-      let r, j;
-      try { ({ r, j } = await req(true)); if (!r.ok && r.status===400 && schema && /schema/i.test(j?.error?.message||"")) ({ r, j } = await req(false)); }
-      catch { throw new Error("Không kết nối được Gemini (kiểm tra mạng hoặc thử tệp nhẹ hơn)."); }
-      if (!r.ok) {
-        const m = j?.error?.message || `HTTP ${r.status}`;
-        if (r.status===400) throw new Error(`Lỗi 400 — API Key hoặc tệp không hợp lệ (${m}).`);
-        if (r.status===403) throw new Error(`Lỗi 403 — API Key bị chặn quyền (${m}).`);
-        if (r.status===404) throw new Error(`Lỗi 404 — Sai tên model "${model}". Đổi sang "gemini-4-hydrogen" trong ⚙️ Cài đặt & AI.`);
-        if (r.status===429) throw new Error("Lỗi 429 — Vượt giới hạn gọi miễn phí/phút. Chờ 1 phút rồi thử lại.");
-        throw new Error(`Lỗi AI (${r.status}): ${m}`);
+
+      let lastErr = null, tried = [];
+      for (let ci = 0; ci < candidates.length; ci++) {
+        const curModel = candidates[ci];
+        tried.push(curModel);
+        const maxTry = ci === 0 ? 2 : 1; // Thử lại 1 lần trên model chính nếu 503 tạm thời
+        for (let att = 1; att <= maxTry; att++) {
+          let r, j;
+          try {
+            ({ r, j } = await reqModel(curModel, true));
+            if (!r.ok && r.status === 400 && schema && /schema/i.test(j?.error?.message || "")) {
+              ({ r, j } = await reqModel(curModel, false));
+            }
+          } catch {
+            lastErr = new Error("Không kết nối được Gemini (kiểm tra mạng hoặc thử tệp nhẹ hơn).");
+            if (att < maxTry) { await sleepMs(1200); continue; }
+            break;
+          }
+
+          if (r.ok) {
+            const txt = j?.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("") || "";
+            if (!txt) {
+              lastErr = new Error(`AI trả về rỗng (${j?.promptFeedback?.blockReason||j?.candidates?.[0]?.finishReason||""}).`);
+              break;
+            }
+            S.lastAiModel = curModel;
+            if (curModel !== model) {
+              toast(`⚡ Model "${model}" đang quá tải/bận — đã tự chuyển sang "${curModel}" thành công!`, "info");
+            }
+            return txt;
+          }
+
+          const m = j?.error?.message || `HTTP ${r.status}`;
+          if (r.status === 403 || (r.status === 400 && /api[_ ]?key/i.test(m))) {
+            throw new Error(`Lỗi ${r.status} — API Key không hợp lệ hoặc bị chặn quyền (${m}).`);
+          }
+          if (r.status === 400) {
+            throw new Error(`Lỗi 400 — Yêu cầu hoặc tệp không hỗ trợ (${m}).`);
+          }
+          if ([500, 502, 503, 504].includes(r.status)) {
+            lastErr = new Error(`Lỗi AI (${r.status}) trên ${curModel}: máy chủ đang quá tải tạm thời (${m}).`);
+            if (att < maxTry) { await sleepMs(1500); continue; }
+            break; // Sang model dự phòng tiếp theo
+          }
+          if (r.status === 429) {
+            lastErr = new Error(`Lỗi 429 — Vượt giới hạn gọi miễn phí/phút trên ${curModel}.`);
+            break; // Thử model dự phòng khác
+          }
+          if (r.status === 404) {
+            lastErr = new Error(`Lỗi 404 — Không tìm thấy model "${curModel}".`);
+            break; // Thử model dự phòng khác
+          }
+          throw new Error(`Lỗi AI (${r.status}): ${m}`);
+        }
       }
-      const txt = j?.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("") || "";
-      if (!txt) throw new Error(`AI trả về rỗng (${j?.promptFeedback?.blockReason||j?.candidates?.[0]?.finishReason||""}).`);
-      return txt;
+      throw new Error(`${lastErr?.message || "Không gọi được AI."} (Đã tự thử dự phòng: ${tried.join(" → ")}. Hãy chờ 1–2 phút rồi bấm lại.)`);
     }
 
     function setBoxSt(id, type, html) {
@@ -904,7 +952,7 @@
         ? (esQs.length ? esQs.map(q=>`<div class="p-3 rounded-xl bg-slate-50 border mb-2 space-y-1">
             <div class="text-xs font-black text-violet-700">Câu ${q.qNum} (${q.points||1}đ): ${esc(q.text)}</div>
             ${(q.images||[]).length ? `<div class="flex flex-wrap gap-1.5">${q.images.map(s=>`<img src="${s}" onclick="zoomImg(this.src)" class="h-20 rounded-lg border cursor-zoom-in" />`).join("")}</div>`:""}
-            <div class="text-sm bg-white p-2 rounded-lg border whitespace-pre-wrap"><b>Bài gõ HS:</b> ${esc(sub.answers?.[q.id]||"(Không gõ chữ — xem ảnh)")}</div>
+            <div class="text-sm bg-white p-2 rounded-lg border whitespace-pre-wrap"><b>Bài gõ HS:</b> ${esc(getSubAns(sub,q,q.qNum-1)||"(Không gõ chữ — xem ảnh)")}</div>
             ${q.answer?`<div class="text-xs bg-amber-50 p-2 rounded-lg border border-amber-200 whitespace-pre-wrap"><b>🔑 Barem:</b> ${esc(q.answer)}</div>`:""}
           </div>`).join("") : `<div class="text-xs text-slate-400 italic">Đề không có câu tự luận.</div>`)
         : (sub.textAnswer ? `<div class="p-3 rounded-xl bg-violet-50 border border-violet-200"><div class="text-xs font-black text-violet-700 mb-1">✍️ Bài gõ của HS:</div><div class="text-sm whitespace-pre-wrap">${esc(sub.textAnswer)}</div></div>` : "");
@@ -995,7 +1043,7 @@
           const sImgs = ed.orig.slice(0,5);
           files = (await Promise.all([...qImgs, ...sImgs].map(x => imgToB64(x.src)))).filter(Boolean);
           const maxP = esQs.reduce((a,q)=>a+(Number(q.points)||0), 0);
-          const det = esQs.map(q=>`- Câu ${q.qNum} (Max ${q.points||1}đ): ${q.text}\n  Barem: ${q.answer||"(Tự giải đối chiếu)"}\n  HS gõ: ${sub.answers?.[q.id]||"(Xem ảnh)"}\n  Ảnh HS: ${sImgs.filter(x=>x.qid===q.id).map(x=>x.label).join(", ")||"Không"}`).join("\n\n");
+          const det = esQs.map(q=>`- Câu ${q.qNum} (Max ${q.points||1}đ): ${q.text}\n  Barem: ${q.answer||"(Tự giải đối chiếu)"}\n  HS gõ: ${getSubAns(sub,q,q.qNum-1)||"(Xem ảnh)"}\n  Ảnh HS: ${sImgs.filter(x=>x.qid===q.id).map(x=>x.label).join(", ")||"Không"}`).join("\n\n");
           prompt = `Chấm PHẦN TỰ LUẬN cho HS "${sub.studentName}" (Đề: ${par?.title}, Max ${maxP}đ).\nThứ tự ảnh: ${[...qImgs,...sImgs].map((x,i)=>`Ảnh ${i+1}: ${x.label}`).join(" | ")||"Không"}.\n\n${det}\n\nTrả lời ngắn gọn bằng tiếng Việt theo 3 mục: 1. Điểm đề xuất (X/${maxP}, chia từng câu) 2. Lỗi sai cụ thể 3. Nhận xét động viên.`;
         } else {
           const pImgs = (par?.attachments||[]).slice(0,3), sImgs = ed.orig.slice(0,5);
@@ -1031,7 +1079,7 @@
       const gr = S.grades.find(g=>g.id===(par?.gradeId||sub.gradeId));
       toast("Đang xuất PDF...","info");
       const { jsPDF } = window.jspdf, pdf = new jsPDF("p","mm","a4"), pW=210, pH=297, m=12;
-      const txt = isEx ? (par?.questions||[]).map((q,i)=>q.type==="essay"?`Câu ${i+1}: ${sub.answers?.[q.id]||"(Xem ảnh)"}`:"").filter(Boolean).join("\n") : (sub.textAnswer||"");
+      const txt = isEx ? (par?.questions||[]).map((q,i)=>q.type==="essay"?`Câu ${i+1}: ${getSubAns(sub,q,i)||"(Xem ảnh)"}`:"").filter(Boolean).join("\n") : (sub.textAnswer||"");
       const scTxt = isEx ? `Tổng điểm: ${sub.totalScore??sub.autoScore??0} (Tự chấm: ${sub.autoScore??0} | Tự luận: ${sub.essayScore??"Chưa chấm"})` : `Điểm số: ${sub.score!=null?sub.score+"/10":"Chưa chấm"}`;
       const blks = [`LỚP HỌC THẦY SƠN — PHIẾU BÀI LÀM`, `Khối: ${gr?.name||""} | Học sinh: ${sub.studentName}`, `Bài: ${par?.title||""} | Nộp: ${fmtT(sub.createdAt)}`, scTxt, sub.feedback?`Nhận xét: ${sub.feedback}`:"", txt?`--- Bài gõ chữ ---\n${txt}`:""].filter(Boolean);
       const hc = document.createElement("canvas"); hc.width=1200; const tc=hc.getContext("2d"); tc.font="26px Arial"; const lns=[];
@@ -1065,14 +1113,28 @@
     // 7. TỰ CHẤM KHÁCH QUAN & XEM CHI TIẾT BÀI THI
     // =========================================================================
     const normSh = v => String(v||"").trim().toLowerCase().replace(/\$/g,"").replace(/\s+/g,"").replace(/,/g,".").replace(/\\d?frac\{(-?\d+)\}\{(-?\d+)\}/g,"$1/$2");
-    function gradeObj(ex, ans) {
+    function getSubAns(sub, q, idx) {
+      if (sub?.answers && q?.id && sub.answers[q.id] !== undefined) return sub.answers[q.id];
+      const byIdx = sub?.answersByIdx;
+      if (byIdx && idx !== undefined && idx !== null) {
+        if (byIdx[idx] !== undefined) return byIdx[idx];
+        if (byIdx[String(idx)] !== undefined) return byIdx[String(idx)];
+      }
+      return undefined;
+    }
+    function isAnsBlank(q, a) {
+      if (q.type === "tf") return !Array.isArray(a) || a.every(x => !x);
+      return !String(a ?? "").trim();
+    }
+    function gradeObj(ex, ans, ansByIdx = null) {
       let sc = 0; const det = {};
-      (ex.questions||[]).forEach(q => {
-        const p = Number(q.points)||1, a = ans[q.id];
+      (ex.questions||[]).forEach((q, i) => {
+        const p = Number(q.points)||1;
+        const a = (ans && ans[q.id] !== undefined) ? ans[q.id] : (ansByIdx ? (ansByIdx[i] ?? ansByIdx[String(i)]) : undefined);
         if (q.type==="mc") det[q.id] = String(a||"").trim().toUpperCase()===String(q.answer||"").trim().toUpperCase() ? p : 0;
         else if (q.type==="tf") {
           const k = String(q.answer||"ĐĐĐĐ").toUpperCase().replace(/[^ĐS]/g,"").split(""), st = Array.isArray(a)?a:["","","",""];
-          let r=0; for(let i=0;i<4;i++) if(st[i]&&st[i]===k[i]) r++;
+          let r=0; for(let j=0;j<4;j++) if(st[j]&&st[j]===k[j]) r++;
           det[q.id] = +(p*(r===4?1:r===3?.5:r===2?.25:r===1?.1:0)).toFixed(2);
         } else if (q.type==="short") {
           const stu = normSh(a), keys = String(q.answer||"").split(";").map(normSh).filter(Boolean);
@@ -1088,9 +1150,16 @@
       const subs = S.examSubs.filter(s => s.examId === ex.id); if (!subs.length) return 0;
       const hasE = (ex.questions||[]).some(q => q.type === "essay");
       await Promise.all(subs.map(sub => {
-        const { autoScore, det } = gradeObj(ex, sub.answers || {});
+        const { autoScore, det } = gradeObj(ex, sub.answers || {}, sub.answersByIdx || null);
+        const syncedAns = { ...(sub.answers || {}) };
+        (ex.questions||[]).forEach((q, i) => {
+          if (syncedAns[q.id] === undefined) {
+            const fb = getSubAns(sub, q, i);
+            if (fb !== undefined) syncedAns[q.id] = fb;
+          }
+        });
         const totalScore = +(autoScore + (sub.essayScore != null ? Number(sub.essayScore) : 0)).toFixed(2);
-        return dbSave("examSubs", sub.id, { ...sub, autoScore, essayScore: hasE ? sub.essayScore : 0, detailScores: det, totalScore, regradedAt: Date.now() });
+        return dbSave("examSubs", sub.id, { ...sub, answers: syncedAns, autoScore, essayScore: hasE ? sub.essayScore : 0, detailScores: det, totalScore, regradedAt: Date.now() });
       }));
       if (showT) toast(`🔄 Đã chấm lại điểm cho ${subs.length} bài nộp!`, "success");
       return subs.length;
@@ -1102,33 +1171,46 @@
       if (!sub || !ex) return toast("Không tìm thấy dữ liệu đề thi.","warn");
       S.reviewSubId = subId;
       const showK = ex.showAnswers !== false, allEsImgs = collectEssayImgs(ex, sub);
-      const cards = (ex.questions||[]).map((q,i)=>{
-        const p=Number(q.points)||1, got=sub.detailScores?.[q.id]??0, a=sub.answers?.[q.id];
+      const qs = ex.questions || [];
+      const qIdSet = new Set(qs.map(q => q.id));
+      const ansKeys = Object.keys(sub.answers || {});
+      const hasLegacyMismatch = ansKeys.length > 0 && !sub.answersByIdx && ansKeys.every(k => !qIdSet.has(k));
+
+      let objTot = 0, objAns = 0;
+      const cards = qs.map((q,i)=>{
+        const p=Number(q.points)||1, got=sub.detailScores?.[q.id]??0, a=getSubAns(sub, q, i);
+        const blank = isAnsBlank(q, a);
+        if (q.type !== "essay") { objTot++; if (!blank) objAns++; }
         const qImgHtml = (q.images||[]).length ? `<div class="flex flex-wrap gap-2 my-1.5">${q.images.map(s=>`<img src="${s}" onclick="zoomImg(this.src)" class="max-h-44 rounded-xl border cursor-zoom-in" />`).join("")}</div>` : "";
         if (q.type==="mc") {
-          const ok = String(a||"").trim().toUpperCase()===String(q.answer||"").trim().toUpperCase();
-          return `<div class="p-3.5 rounded-2xl border-2 ${ok?"border-emerald-200 bg-emerald-50/40":"border-rose-200 bg-rose-50/40"} space-y-1.5">
-            <div class="flex justify-between text-xs font-black"><span class="text-violet-800">Câu ${i+1} • Trắc nghiệm</span><span class="${ok?"text-emerald-700":"text-rose-700"}">${ok?`✅ +${got}đ`:`❌ 0/${p}đ`}</span></div>
+          const ok = !blank && String(a||"").trim().toUpperCase()===String(q.answer||"").trim().toUpperCase();
+          const cardCls = ok ? "border-emerald-200 bg-emerald-50/40" : blank ? "border-amber-200 bg-amber-50/35" : "border-rose-200 bg-rose-50/40";
+          const stHTML = ok ? `<span class="text-emerald-700">✅ Đúng • +${got}đ</span>` : blank ? `<span class="text-amber-700">⚠️ Bỏ trống (chưa chọn) • 0/${p}đ</span>` : `<span class="text-rose-700">❌ Chọn sai • 0/${p}đ</span>`;
+          return `<div class="p-3.5 rounded-2xl border-2 ${cardCls} space-y-1.5">
+            <div class="flex flex-wrap justify-between gap-2 text-xs font-black"><span class="text-violet-800">Câu ${i+1} • Trắc nghiệm</span>${stHTML}</div>
             <div class="font-bold text-sm whitespace-pre-wrap">${esc(q.text)}</div>${qImgHtml}
             <div class="grid sm:grid-cols-2 gap-1.5 text-xs font-bold">${["A","B","C","D"].map((lt,oi)=>{
               if(!q.options?.[oi]&&oi>=2) return "";
-              const isS=a===lt, isK=showK&&q.answer===lt;
-              return `<div class="p-2 rounded-xl border ${isK?"bg-emerald-100 border-emerald-400":isS?"bg-rose-100 border-rose-400":"bg-white"}"><b>${lt}.</b> ${esc(q.options?.[oi]||"")} ${isS?"👈":""} ${isK?"✅":""}</div>`;
+              const isS = !blank && String(a||"").trim().toUpperCase()===lt, isK = showK && String(q.answer||"").trim().toUpperCase()===lt;
+              const optCls = isS && isK ? "bg-emerald-100 border-emerald-500 ring-2 ring-emerald-200" : isK ? "bg-emerald-50 border-emerald-400" : isS ? "bg-rose-100 border-rose-400" : "bg-white";
+              const tag = isS && isK ? "👈 ✅" : isS ? "👈 ❌" : isK ? "✅ (ĐA đúng)" : "";
+              return `<div class="p-2 rounded-xl border ${optCls}"><b>${lt}.</b> ${esc(q.options?.[oi]||"")} ${tag}</div>`;
             }).join("")}</div></div>`;
         }
         if (q.type==="tf") {
           const k=String(q.answer||"ĐĐĐĐ").toUpperCase().replace(/[^ĐS]/g,"").split(""), st=Array.isArray(a)?a:["","","",""];
-          return `<div class="p-3.5 rounded-2xl border-2 border-purple-200 bg-white space-y-1.5">
-            <div class="flex justify-between text-xs font-black"><span class="text-violet-800">Câu ${i+1} • Đúng/Sai</span><span class="text-sky-700">${got}/${p}đ</span></div>
+          return `<div class="p-3.5 rounded-2xl border-2 ${blank?"border-amber-200 bg-amber-50/30":"border-purple-200 bg-white"} space-y-1.5">
+            <div class="flex flex-wrap justify-between gap-2 text-xs font-black"><span class="text-violet-800">Câu ${i+1} • Đúng/Sai</span><span class="${blank?"text-amber-700":"text-sky-700"}">${blank?`⚠️ Bỏ trống • 0/${p}đ`:`${got}/${p}đ`}</span></div>
             <div class="font-bold text-sm whitespace-pre-wrap">${esc(q.text)}</div>${qImgHtml}
-            ${["a","b","c","d"].map((lt,oi)=>{ const ok=st[oi]&&st[oi]===k[oi]; return `<div class="flex justify-between gap-2 p-2 rounded-xl border text-xs ${ok?"bg-emerald-50 border-emerald-200":"bg-rose-50 border-rose-200"}"><span class="font-bold"><b>${lt})</b> ${esc(q.options?.[oi]||"")}</span><span class="font-black shrink-0">Chọn: ${st[oi]==="Đ"?"Đúng":st[oi]==="S"?"Sai":"Trống"}${showK?` | ĐA: ${k[oi]==="Đ"?"Đúng":"Sai"}`:""}</span></div>`; }).join("")}</div>`;
+            ${["a","b","c","d"].map((lt,oi)=>{ const ok=st[oi]&&st[oi]===k[oi]; return `<div class="flex justify-between gap-2 p-2 rounded-xl border text-xs ${ok?"bg-emerald-50 border-emerald-200":!st[oi]?"bg-amber-50/60 border-amber-200":"bg-rose-50 border-rose-200"}"><span class="font-bold"><b>${lt})</b> ${esc(q.options?.[oi]||"")}</span><span class="font-black shrink-0">Chọn: ${st[oi]==="Đ"?"Đúng":st[oi]==="S"?"Sai":"Bỏ trống"}${showK?` | ĐA: ${k[oi]==="Đ"?"Đúng":"Sai"}`:""}</span></div>`; }).join("")}</div>`;
         }
         if (q.type==="short") {
           const ok = got > 0;
-          return `<div class="p-3.5 rounded-2xl border-2 ${ok?"border-emerald-200 bg-emerald-50/40":"border-rose-200 bg-rose-50/40"} space-y-1">
-            <div class="flex justify-between text-xs font-black"><span class="text-violet-800">Câu ${i+1} • Trả lời ngắn</span><span class="${ok?"text-emerald-700":"text-rose-700"}">${ok?`✅ +${got}đ`:`❌ 0/${p}đ`}</span></div>
+          const cardCls = ok ? "border-emerald-200 bg-emerald-50/40" : blank ? "border-amber-200 bg-amber-50/35" : "border-rose-200 bg-rose-50/40";
+          return `<div class="p-3.5 rounded-2xl border-2 ${cardCls} space-y-1">
+            <div class="flex flex-wrap justify-between gap-2 text-xs font-black"><span class="text-violet-800">Câu ${i+1} • Trả lời ngắn</span><span class="${ok?"text-emerald-700":blank?"text-amber-700":"text-rose-700"}">${ok?`✅ +${got}đ`:blank?`⚠️ Bỏ trống • 0/${p}đ`:`❌ 0/${p}đ`}</span></div>
             <div class="font-bold text-sm whitespace-pre-wrap">${esc(q.text)}</div>${qImgHtml}
-            <div class="text-xs font-bold flex gap-4"><span>✍️ Em gõ: <b>${esc(a||"(Trống)")}</b></span>${showK?`<span>🔑 Đáp án: <b class="text-emerald-700">${esc(q.answer)}</b></span>`:""}</div></div>`;
+            <div class="text-xs font-bold flex flex-wrap gap-4"><span>✍️ Em gõ: <b>${esc(a||"(Bỏ trống)")}</b></span>${showK?`<span>🔑 Đáp án: <b class="text-emerald-700">${esc(q.answer)}</b></span>`:""}</div></div>`;
         }
         const qIs = allEsImgs.map((it,gi)=>({...it,gi})).filter(it=>it.qid===q.id);
         return `<div class="p-3.5 rounded-2xl border-2 border-violet-200 bg-violet-50/40 space-y-2">
@@ -1139,12 +1221,26 @@
           ${showK && q.answer ? `<div class="p-2 rounded-xl bg-amber-50 border border-amber-200 text-xs whitespace-pre-wrap"><b>🔑 Barem / Lời giải:</b>\n${esc(q.answer)}</div>`:""}
         </div>`;
       }).join("");
+
+      const blankCnt = Math.max(0, objTot - objAns);
+      const violCnt = (sub.violations || []).length;
+      const reasonTxt = sub.submitReason || "Học sinh tự nộp";
+      const isBadReason = /vi phạm|hết giờ/i.test(reasonTxt);
       openModal(`🔍 Chi tiết bài thi — ${esc(ex.title)}`, `<div class="space-y-3">
         <div class="p-4 rounded-2xl bg-gradient-to-r from-violet-100 to-fuchsia-100 flex flex-wrap justify-between items-center gap-2">
-          <div><div class="font-black text-violet-950">${esc(sub.mascot||"")} ${esc(sub.studentName)} • ${fmtT(sub.createdAt)}</div>
-            <div class="text-xs font-bold text-slate-600">Tự chấm: ${sub.autoScore??0}đ • Tự luận: ${sub.essayScore!=null?sub.essayScore+"đ":"Chờ chấm"} ${sub.sticker?`• ${esc(sub.sticker)}`:""}</div></div>
+          <div class="space-y-1">
+            <div class="font-black text-violet-950">${esc(sub.mascot||"")} ${esc(sub.studentName)} • ${fmtT(sub.createdAt)} ${sub.attemptNo?`<span class="px-2 py-0.5 rounded-full bg-white/80 text-violet-800 text-[11px]">Lần ${sub.attemptNo}</span>`:""}</div>
+            <div class="text-xs font-bold text-slate-600">Tự chấm: ${sub.autoScore??0}đ • Tự luận: ${sub.essayScore!=null?sub.essayScore+"đ":"Chờ chấm"} ${sub.sticker?`• ${esc(sub.sticker)}`:""}</div>
+            <div class="flex flex-wrap gap-1.5 text-[11px] font-black">
+              <span class="px-2 py-0.5 rounded-lg ${isBadReason?"bg-rose-100 text-rose-700":"bg-white/80 text-slate-700"}">📌 Lý do nộp: ${esc(reasonTxt)}</span>
+              <span class="px-2 py-0.5 rounded-lg ${violCnt?"bg-rose-100 text-rose-700":"bg-emerald-100 text-emerald-700"}">🛡️ Vi phạm: ${violCnt} lần</span>
+              ${objTot?`<span class="px-2 py-0.5 rounded-lg ${blankCnt?"bg-amber-100 text-amber-800":"bg-sky-100 text-sky-800"}">📋 Đã chọn: ${objAns}/${objTot} câu${blankCnt?` (bỏ trống ${blankCnt})`:""}</span>`:""}
+            </div>
+          </div>
           <div class="text-3xl font-black text-emerald-700">${sub.totalScore??sub.autoScore??0}đ</div>
         </div>
+        ${hasLegacyMismatch?`<div class="p-3 rounded-2xl bg-rose-50 border-2 border-rose-300 text-xs font-bold text-rose-800">⚠️ <b>Phát hiện lệch mã câu hỏi (từ bản cũ):</b> Bài nộp này có ${ansKeys.length} câu đã lưu theo mã câu hỏi cũ trước khi đề bị xóa hết & tải lại. Bản cập nhật hiện tại đã tự khóa chống lệch mã cho các lần sửa sau; với riêng bài cũ này, thầy có thể cấp <b>+1 lượt</b> hoặc xóa lượt này cho học sinh làm lại.</div>`:""}
+        <div class="text-[11px] font-bold text-slate-500 px-1">Chú thích: <b>👈</b> = Học sinh chọn • <b>✅</b> = Đáp án đúng của đề • <b>⚠️ Bỏ trống</b> = Chưa chọn đáp án</div>
         ${sub.feedback?`<div class="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-sm whitespace-pre-wrap"><b>👨‍🏫 Thầy Sơn nhận xét:</b>\n${esc(sub.feedback)}</div>`:""}
         <div class="space-y-3">${cards}</div>
       </div>`, "max-w-4xl");
@@ -1528,9 +1624,11 @@
       if (document.fullscreenElement) document.exitFullscreen?.().catch(()=>{});
       const ex = S.exams.find(e=>e.id===S.ex?.id) || S.ex;
       const info = getExLimitInfo(ex);
-      const { autoScore, det } = gradeObj(ex, S.exAns), hasE = (ex.questions||[]).some(q=>q.type==="essay"), sid = uid("exs");
+      const answersByIdx = {};
+      (ex.questions||[]).forEach((q, i) => { if (S.exAns[q.id] !== undefined) answersByIdx[String(i)] = S.exAns[q.id]; });
+      const { autoScore, det } = gradeObj(ex, S.exAns, answersByIdx), hasE = (ex.questions||[]).some(q=>q.type==="essay"), sid = uid("exs");
       try {
-        await dbSave("examSubs", sid, { examId:ex.id, gradeId:S.student.gradeId, studentId:S.student.id||"", studentUsername:S.student.username||"", studentName:S.student.name, mascot:S.student.mascot, answers:S.exAns, essayImages:S.exImgs, editedEssayImages:{}, autoScore, essayScore:hasE?null:0, totalScore:autoScore, detailScores:det, violations:S.exViols, submitReason:reason, attemptNo:info.used+1, createdAt:Date.now() });
+        await dbSave("examSubs", sid, { examId:ex.id, gradeId:S.student.gradeId, studentId:S.student.id||"", studentUsername:S.student.username||"", studentName:S.student.name, mascot:S.student.mascot, answers:S.exAns, answersByIdx, essayImages:S.exImgs, editedEssayImages:{}, autoScore, essayScore:hasE?null:0, totalScore:autoScore, detailScores:det, violations:S.exViols, submitReason:reason, attemptNo:info.used+1, createdAt:Date.now() });
       } finally { S.exSubmitting = false; }
       S.ex=null; S.view="student"; S.sTab="scores"; if(typeof confetti==="function") confetti({particleCount:80,spread:70});
       toast(`Đã nộp (Lần ${info.used+1})! Tự chấm: ${autoScore}đ`,"success"); render(); setTimeout(()=>openExReview(sid), 250);
@@ -1702,7 +1800,8 @@
             </div></div>
             ${subs.length?`<div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead class="text-xs text-slate-500 border-b"><tr><th class="py-1.5">Học sinh</th><th>Lần</th><th>Tự chấm</th><th>Tổng</th><th>Vi phạm</th><th class="text-right">Thao tác</th></tr></thead><tbody class="divide-y">${subs.map(s=>{
               const sk = getSubStuKey(s), used = subs.filter(x=>getSubStuKey(x)===sk).length, exA = Number(ex.extraAttempts?.[sk])||0, effMax = bm>0 ? bm+exA : 0;
-              return `<tr><td class="py-2 font-extrabold">${esc(s.mascot||"")} ${esc(s.studentName)}</td><td class="text-xs font-bold ${effMax&&used>=effMax?"text-rose-600":"text-slate-600"}">${s.attemptNo?`#${s.attemptNo}`:`${used}`}${effMax?` / ${effMax}`:""}</td><td class="font-bold text-sky-700">${s.autoScore??0}</td><td class="font-black text-emerald-700">${s.totalScore??s.autoScore??0}</td><td><button onclick="viewViols('${s.id}')" class="px-2 py-0.5 rounded text-xs font-black ${(s.violations||[]).length?"bg-rose-100 text-rose-700":"bg-emerald-50 text-emerald-700"}">${(s.violations||[]).length} lần</button></td><td class="text-right space-x-1 whitespace-nowrap">${bm>0?`<button onclick="grantExAttempt('${ex.id}','${s.id}')" class="px-2 py-1 rounded-lg bg-sky-100 text-sky-800 font-black text-xs" title="Cấp thêm 1 lượt thi cho học sinh này">➕ +1</button>`:""}<button onclick="openGrade('${s.id}',true)" class="px-2 py-1 rounded-lg bg-violet-600 text-white font-black text-xs">✏️ Chấm TL</button><button onclick="openExReview('${s.id}')" class="px-2 py-1 rounded-lg bg-sky-500 text-white font-black text-xs">🔍</button><button onclick="exportPDF('${s.id}',true)" class="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-xs">📄</button><button onclick="delExSub('${s.id}')" class="px-2 py-1 rounded-lg bg-slate-100 text-rose-600 font-black text-xs" title="Xóa lượt thi này">🗑️</button></td></tr>`;
+              const rs = s.submitReason || "", rsWarn = /vi phạm|hết giờ/i.test(rs);
+              return `<tr><td class="py-2"><div class="font-extrabold">${esc(s.mascot||"")} ${esc(s.studentName)}</div>${rs?`<div class="text-[10px] font-bold ${rsWarn?"text-rose-600":"text-slate-400"}">${esc(rs)}</div>`:""}</td><td class="text-xs font-bold ${effMax&&used>=effMax?"text-rose-600":"text-slate-600"}">${s.attemptNo?`#${s.attemptNo}`:`${used}`}${effMax?` / ${effMax}`:""}</td><td class="font-bold text-sky-700">${s.autoScore??0}</td><td class="font-black text-emerald-700">${s.totalScore??s.autoScore??0}</td><td><button onclick="viewViols('${s.id}')" class="px-2 py-0.5 rounded text-xs font-black ${(s.violations||[]).length?"bg-rose-100 text-rose-700":"bg-emerald-50 text-emerald-700"}">${(s.violations||[]).length} lần</button></td><td class="text-right space-x-1 whitespace-nowrap">${bm>0?`<button onclick="grantExAttempt('${ex.id}','${s.id}')" class="px-2 py-1 rounded-lg bg-sky-100 text-sky-800 font-black text-xs" title="Cấp thêm 1 lượt thi cho học sinh này">➕ +1</button>`:""}<button onclick="openGrade('${s.id}',true)" class="px-2 py-1 rounded-lg bg-violet-600 text-white font-black text-xs">✏️ Chấm TL</button><button onclick="openExReview('${s.id}')" class="px-2 py-1 rounded-lg bg-sky-500 text-white font-black text-xs">🔍</button><button onclick="exportPDF('${s.id}',true)" class="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-xs">📄</button><button onclick="delExSub('${s.id}')" class="px-2 py-1 rounded-lg bg-slate-100 text-rose-600 font-black text-xs" title="Xóa lượt thi này">🗑️</button></td></tr>`;
             }).join("")}</tbody></table></div>`:`<div class="text-xs text-slate-400 italic">Chưa có học sinh thi.</div>`}</div>`;
         }).join("") : `<div class="card p-8 text-center font-bold text-slate-500">Chưa có đề thi nào.</div>`}</div>`;
     }
@@ -1915,8 +2014,20 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
     window.saveEx = async () => {
       const title=$("eb-t").value.trim(); if(!title||!S.bQs.length) return toast("Nhập tên đề và ít nhất 1 câu!","warn");
       const id = S.editExId || uid("ex"), old = S.exams.find(x=>x.id===id);
+      // Bảo toàn mã q.id cũ theo thứ tự câu nếu sửa/tải lại đề đã có, tránh lệch mã làm mất điểm bài đã nộp
+      const finalQs = S.bQs.map(q => ({ ...q }));
+      if (old?.questions?.length) {
+        const oldIds = new Set(old.questions.map(q => q.id));
+        const usedIds = new Set(finalQs.filter(q => oldIds.has(q.id)).map(q => q.id));
+        finalQs.forEach((q, i) => {
+          if (!oldIds.has(q.id) && old.questions[i] && !usedIds.has(old.questions[i].id)) {
+            q.id = old.questions[i].id;
+            usedIds.add(q.id);
+          }
+        });
+      }
       const maxAttempts = Math.max(0, parseInt($("eb-ma").value, 10) || 0);
-      const examObj = { id, title, gradeId:$("eb-g").value, duration:+$("eb-d").value||45, maxViolations:+$("eb-v").value||3, maxAttempts, extraAttempts:old?.extraAttempts||{}, showAnswers:$("eb-sa").checked, graceMinutes:old?.graceMinutes??5, questions:S.bQs, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() };
+      const examObj = { id, title, gradeId:$("eb-g").value, duration:+$("eb-d").value||45, maxViolations:+$("eb-v").value||3, maxAttempts, extraAttempts:old?.extraAttempts||{}, showAnswers:$("eb-sa").checked, graceMinutes:old?.graceMinutes??5, questions:finalQs, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() };
       await dbSave("exams", id, examObj);
       let cnt = 0; if ($("eb-rg")?.checked) cnt = await regradeExamSubs(examObj, false);
       closeModal(); toast(cnt ? `Đã lưu đề & chấm lại điểm cho ${cnt} bài đã nộp!` : "Đã lưu & cập nhật đề thi trực tiếp!", "success");
@@ -2097,6 +2208,11 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
         <div class="card p-5 space-y-2.5"><h3 class="font-black text-indigo-900">🤖 Cấu hình AI riêng (chỉ lưu máy thầy)</h3>
           <input id="ai-k" type="password" value="${esc(ai.key)}" placeholder="Gemini API Key (AIza...)" class="w-full px-3 py-2 rounded-xl border-2 border-indigo-200 font-bold text-sm" />
           <input id="ai-m" value="${esc(ai.model)}" placeholder="gemini-4-hydrogen" class="w-full px-3 py-2 rounded-xl border-2 border-indigo-200 font-bold text-sm" />
+          <div class="flex flex-wrap items-center gap-1 text-[11px] font-bold text-slate-500">
+            <span>Chọn nhanh:</span>
+            ${["gemini-4-hydrogen","gemini-2.5-flash","gemini-2.5-flash-lite"].map(m=>`<button type="button" onclick="$('ai-m').value='${m}';saveAi()" class="px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200">${m}</button>`).join("")}
+          </div>
+          <p class="text-[11px] font-semibold text-slate-500">⚡ Tự động thử lại & chuyển sang model dự phòng nếu gặp lỗi quá tải <b>503</b>.</p>
           <div id="ai-test-st" class="hidden"></div>
           <div class="flex flex-wrap gap-2">
             <button onclick="saveAi()" class="btn-3d flex-1 py-2 rounded-xl bg-indigo-600 text-white font-black text-sm">💾 Lưu khóa AI</button>
@@ -2135,8 +2251,14 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
     window.saveAi = () => { localStorage.setItem("lhts_gemini_key",$("ai-k").value.trim()); localStorage.setItem("lhts_gemini_model",$("ai-m").value.trim()||"gemini-4-hydrogen"); toast("Đã lưu cấu hình AI!","success"); };
     window.testAiConn = async () => {
       saveAi();
-      setBoxSt("ai-test-st","load","⏳ Đang kiểm tra kết nối Gemini API...");
-      try { const rep = await callGemini("Trả lời đúng 1 từ: OK", [], false); setBoxSt("ai-test-st","ok",`✅ Kết nối thành công với model "${esc(getAiCfg().model)}"! Phản hồi: ${esc(rep.slice(0,40))}`); }
+      const chosen = getAiCfg().model;
+      setBoxSt("ai-test-st","load",`⏳ Đang kiểm tra kết nối Gemini API (${esc(chosen)} + tự dự phòng nếu 503)...`);
+      try {
+        const rep = await callGemini("Trả lời đúng 1 từ: OK", [], false);
+        const used = S.lastAiModel || chosen;
+        const note = used !== chosen ? ` (Model chính "${esc(chosen)}" đang bận 503 → đã tự chuyển sang "${esc(used)}")` : "";
+        setBoxSt("ai-test-st","ok",`✅ Kết nối thành công với "${esc(used)}"${note}! Phản hồi: ${esc(rep.slice(0,40))}`);
+      }
       catch (e) { setBoxSt("ai-test-st","err",`❌ ${esc(e.message)}`); }
     };
     window.chCred = async e => {
