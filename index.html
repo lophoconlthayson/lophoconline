@@ -1264,7 +1264,7 @@
 
     window.openExReview = subId => {
       const sub = S.examSubs.find(x=>x.id===subId), ex = S.exams.find(e=>e.id===sub?.examId);
-      if (!sub || !ex) return toast("Không tìm thấy dữ liệu đề thi.","warn");
+      if (!sub || !ex) return toast("Không tìm thấy dữ liệu bài thi.","warn");
       S.reviewSubId = subId;
       const showK = ex.showAnswers !== false, allEsImgs = collectEssayImgs(ex, sub);
       const qs = ex.questions || [];
@@ -1377,12 +1377,12 @@
           <div class="grid grid-cols-3 gap-1.5 text-center text-xs font-black">
             <div class="rounded-xl bg-violet-100 border-2 border-[#1e1b4b] py-1.5">👩‍🎓<br>${S.students.filter(s=>s.gradeId===g.id).length} HS</div>
             <div class="rounded-xl bg-sky-100 border-2 border-[#1e1b4b] py-1.5">📝<br>${S.homeworks.filter(h=>h.gradeId===g.id).length} Bài tập</div>
-            <div class="rounded-xl bg-amber-100 border-2 border-[#1e1b4b] py-1.5">🏆<br>${S.exams.filter(e=>e.gradeId===g.id).length} Đề thi</div>
+            <div class="rounded-xl bg-amber-100 border-2 border-[#1e1b4b] py-1.5">🏆<br>${S.exams.filter(e=>e.gradeId===g.id).length} Cuộc thi</div>
           </div></div>`).join("");
       root.innerHTML = `<section class="hero">
           <div>
             <h2>Chào em, vào lớp thôi! 🎒</h2>
-            <p class="mt-3 text-base">Làm bài tập, thi đấu trường và xem điểm cùng nhận xét của Thầy Sơn ở một nơi.</p>
+            <p class="mt-3 text-base">Làm bài tập, tham gia cuộc thi và xem điểm cùng nhận xét của Thầy Sơn ở một nơi.</p>
             ${gs.length ? `<div class="hero-cta">
               <button onclick="openStuAuth('login')" class="btn-3d bg-[#7c3aed] text-white">🔑 Vào lớp</button>
               <button onclick="openStuAuth('register')" class="btn-3d bg-white text-[#1e1b4b]">📝 Tạo tài khoản</button>
@@ -1563,7 +1563,7 @@
 
     function renderStudent(root) {
       const { gradeId, name } = S.student, g = S.grades.find(x=>x.id===gradeId);
-      const tabs = [["hw","📝 Bài tập"],["exam","🏆 Đấu trường"],["chat",`💬 Chat ${g?.name||""}`],["scores","⭐ Điểm & Bài đã chấm"]];
+      const tabs = [["hw","📝 Bài tập"],["exam","🏆 Cuộc thi"],["chat",`💬 Chat ${g?.name||""}`],["scores","⭐ Điểm & Bài đã chấm"]];
       let html = "";
       if (S.sTab==="hw") {
         const ls = S.homeworks.filter(h=>h.gradeId===gradeId).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
@@ -1598,15 +1598,15 @@
             <div class="text-xs font-bold text-slate-500">📋 ${(ex.questions||[]).length} câu • 🛡️ Max ${ex.maxViolations||3} lần thoát • <span class="${info.locked?"text-rose-600":"text-violet-700"}">${limTxt}</span></div>
             ${top3.length?`<div class="bg-amber-50 rounded-xl p-2 border border-amber-200 text-xs mt-2">${top3.map((s,i)=>`<div class="flex justify-between font-bold"><span>${["🥇","🥈","🥉"][i]} ${esc(s.studentName)}</span><span>${s.totalScore??s.autoScore??0}đ</span></div>`).join("")}</div>`:""}</div>
             <div class="flex gap-2">${startBtn}${my?`<button onclick="openExReview('${my.id}')" class="btn-3d px-3 py-2 rounded-xl bg-emerald-500 text-white font-black text-xs">🔍 Xem bài</button>`:""}</div></div>`;
-        }).join("")}</div>` : `<div class="card p-8 text-center font-bold text-slate-500">Chưa có đề thi nào.</div>`;
+        }).join("")}</div>` : `<div class="card p-8 text-center font-bold text-slate-500">Chưa có cuộc thi nào.</div>`;
       } else if (S.sTab==="chat") html = chatHTML(gradeId, false);
       else {
         const myEx = S.examSubs.filter(s=>s.gradeId===gradeId && isMySub(s)).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
         const myHw = S.hwSubs.filter(s=>s.gradeId===gradeId && isMySub(s)).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
         html = `<div class="space-y-4">
-          <h3 class="font-black text-violet-900">🏆 Kết quả Đề thi (${myEx.length})</h3>
+          <h3 class="font-black text-violet-900">🏆 Kết quả Cuộc thi (${myEx.length})</h3>
           ${myEx.length ? myEx.map(s=>{ const ex=S.exams.find(e=>e.id===s.examId), hasR=Object.keys(s.editedEssayImages||{}).length>0;
-            return `<div class="card p-4 flex flex-wrap justify-between items-center gap-2"><div><div class="font-black">${esc(ex?.title||"Đề thi")} ${s.attemptNo?`<span class="ml-1 px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 text-[11px]">Lần ${s.attemptNo}</span>`:""}</div><div class="text-xs text-slate-500 font-bold">Tự chấm: ${s.autoScore??0}đ • Tự luận: ${s.essayScore!=null?s.essayScore+"đ":"Chờ chấm"} ${hasR?"• ✏️ Có bút đỏ":""} • ${fmtT(s.createdAt)}</div>${s.feedback?`<div class="text-xs text-violet-700 font-bold mt-1">👨‍🏫 ${esc(s.feedback)}</div>`:""}</div><div class="flex items-center gap-3"><span class="text-xl font-black text-emerald-700">${s.totalScore??s.autoScore??0}đ</span><button onclick="openExReview('${s.id}')" class="btn-3d px-3 py-1.5 rounded-xl bg-violet-600 text-white font-black text-xs">🔍 Xem chi tiết & Đáp án</button></div></div>`;
+            return `<div class="card p-4 flex flex-wrap justify-between items-center gap-2"><div><div class="font-black">${esc(ex?.title||"Cuộc thi")} ${s.attemptNo?`<span class="ml-1 px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 text-[11px]">Lần ${s.attemptNo}</span>`:""}</div><div class="text-xs text-slate-500 font-bold">Tự chấm: ${s.autoScore??0}đ • Tự luận: ${s.essayScore!=null?s.essayScore+"đ":"Chờ chấm"} ${hasR?"• ✏️ Có bút đỏ":""} • ${fmtT(s.createdAt)}</div>${s.feedback?`<div class="text-xs text-violet-700 font-bold mt-1">👨‍🏫 ${esc(s.feedback)}</div>`:""}</div><div class="flex items-center gap-3"><span class="text-xl font-black text-emerald-700">${s.totalScore??s.autoScore??0}đ</span><button onclick="openExReview('${s.id}')" class="btn-3d px-3 py-1.5 rounded-xl bg-violet-600 text-white font-black text-xs">🔍 Xem chi tiết & Đáp án</button></div></div>`;
           }).join("") : `<div class="text-xs text-slate-500 font-bold">Chưa có kết quả thi.</div>`}
           <h3 class="font-black text-violet-900 pt-2">📝 Kết quả Bài tập (${myHw.length})</h3>
           ${myHw.length ? myHw.map(s=>{ const hw=S.homeworks.find(h=>h.id===s.hwId), imgs=(s.images||[]).map((u,i)=>({u:s.editedImages?.[i]||u,e:!!s.editedImages?.[i]}));
@@ -1676,7 +1676,7 @@
       const info = getExLimitInfo(ex);
       if (info.locked) return toast(`Em đã dùng hết ${info.used}/${info.max} lượt thi của đề này! Liên hệ Thầy Sơn nếu cần cấp thêm lượt.`, "error");
       if (info.max > 0) {
-        const ok = await confirmBox("Bắt đầu làm bài kiểm tra?", `Đề "${ex.title}" giới hạn ${info.max} lượt thi. Đây là lượt thứ ${info.used + 1}/${info.max} của em (thời gian ${ex.duration} phút). Em đã sẵn sàng chưa?`, "⚡");
+        const ok = await confirmBox("Bắt đầu làm bài kiểm tra?", `Cuộc thi "${ex.title}" giới hạn ${info.max} lượt thi. Đây là lượt thứ ${info.used + 1}/${info.max} của em (thời gian ${ex.duration} phút). Em đã sẵn sàng chưa?`, "⚡");
         if (!ok) return;
       }
       S.ex=ex; S.exAns={}; S.exImgs={}; S.exViols=[]; S.exAway=null; S.exLastWarn=0; S.exGrace=false; S.exSubmitting=false; S.exLeft=(+ex.duration||15)*60; S.view="exam_taking";
@@ -1896,8 +1896,14 @@
     };
 
     function tExHTML() {
-      const ls = [...S.exams].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-      return `<div class="flex justify-between items-center mb-3"><h2 class="text-lg font-black text-violet-950">🏆 Đề thi</h2><button onclick="openExB()" class="btn-3d px-4 py-2 rounded-xl bg-fuchsia-600 text-white font-black text-sm">+ Tạo đề thi</button></div>
+      const gl = [...S.grades].sort((a,b)=>(a.name||"").localeCompare(b.name||"",undefined,{numeric:true}));
+      if (!gl.some(g=>g.id===S.tExGrade)) S.tExGrade = gl[0]?.id || null;
+      const curG = gl.find(g=>g.id===S.tExGrade);
+      const ls = S.exams.filter(e=>e.gradeId===S.tExGrade).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+      const chips = gl.map(g=>{ const n=S.exams.filter(e=>e.gradeId===g.id).length, on=g.id===S.tExGrade;
+        return `<button onclick="S.tExGrade='${g.id}';render()" class="btn-3d px-3.5 py-1.5 rounded-xl font-black text-sm ${on?"bg-violet-600 text-white":"bg-white text-violet-900"}">${esc(g.icon||"📚")} ${esc(g.name)} <span class="ml-1 px-1.5 rounded-full text-[11px] ${on?"bg-white/25":"bg-violet-100 text-violet-700"}">${n}</span></button>`; }).join("");
+      return `<div class="flex justify-between items-center mb-3"><h2 class="text-lg font-black text-violet-950">🏆 Đề thi${curG?` — ${esc(curG.name)}`:""}</h2><button onclick="openExB()" class="btn-3d px-4 py-2 rounded-xl bg-fuchsia-600 text-white font-black text-sm">+ Tạo đề thi</button></div>
+        <div class="flex flex-wrap gap-2 mb-4">${chips}</div>
         <div class="space-y-3">${ls.length ? ls.map(ex=>{
           const g=S.grades.find(x=>x.id===ex.gradeId), subs=S.examSubs.filter(s=>s.examId===ex.id).sort((a,b)=>(b.totalScore??b.autoScore??0)-(a.totalScore??a.autoScore??0));
           const bm = Number(ex.maxAttempts) || 0;
@@ -1914,7 +1920,7 @@
               const rs = s.submitReason || "", rsWarn = /vi phạm|hết giờ/i.test(rs);
               return `<tr><td class="py-2"><div class="font-extrabold">${esc(s.mascot||"")} ${esc(s.studentName)}</div>${rs?`<div class="text-[10px] font-bold ${rsWarn?"text-rose-600":"text-slate-400"}">${esc(rs)}</div>`:""}</td><td class="text-xs font-bold ${effMax&&used>=effMax?"text-rose-600":"text-slate-600"}">${s.attemptNo?`#${s.attemptNo}`:`${used}`}${effMax?` / ${effMax}`:""}</td><td class="font-bold text-sky-700">${s.autoScore??0}</td><td class="font-black text-emerald-700">${s.totalScore??s.autoScore??0}</td><td><button onclick="viewViols('${s.id}')" class="px-2 py-0.5 rounded text-xs font-black ${(s.violations||[]).length?"bg-rose-100 text-rose-700":"bg-emerald-50 text-emerald-700"}">${(s.violations||[]).length} lần</button></td><td class="text-right space-x-1 whitespace-nowrap">${bm>0?`<button onclick="grantExAttempt('${ex.id}','${s.id}')" class="px-2 py-1 rounded-lg bg-sky-100 text-sky-800 font-black text-xs" title="Cấp thêm 1 lượt thi cho học sinh này">➕ +1</button>`:""}<button onclick="openGrade('${s.id}',true)" class="px-2 py-1 rounded-lg bg-violet-600 text-white font-black text-xs">✏️ Chấm TL</button><button onclick="openExReview('${s.id}')" class="px-2 py-1 rounded-lg bg-sky-500 text-white font-black text-xs">🔍</button><button onclick="exportPDF('${s.id}',true)" class="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-xs">📄</button><button onclick="delExSub('${s.id}')" class="px-2 py-1 rounded-lg bg-slate-100 text-rose-600 font-black text-xs" title="Xóa lượt thi này">🗑️</button></td></tr>`;
             }).join("")}</tbody></table></div>`:`<div class="text-xs text-slate-400 italic">Chưa có học sinh thi.</div>`}</div>`;
-        }).join("") : `<div class="card p-8 text-center font-bold text-slate-500">Chưa có đề thi nào.</div>`}</div>`;
+        }).join("") : `<div class="card p-8 text-center font-bold text-slate-500">${curG?esc(curG.name)+" chưa có đề thi nào.":"Chưa có khối lớp nào."}</div>`}</div>`;
     }
 
     window.openExB = (exId=null) => {
@@ -1925,7 +1931,7 @@
       openModal(ex?"✏️ Sửa đề thi & Barem":"🏆 Tạo đề thi (Word giữ công thức / Ảnh / PDF + AI)", `<div class="space-y-3.5">
         <div class="grid sm:grid-cols-12 gap-2.5">
           <div class="sm:col-span-4"><label class="block text-xs font-black mb-1">Tên đề thi *</label><input id="eb-t" value="${esc(ex?.title||"")}" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
-          <div class="sm:col-span-3"><label class="block text-xs font-black mb-1">Khối</label><select id="eb-g" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm">${S.grades.map(g=>`<option value="${g.id}" ${ex?.gradeId===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></div>
+          <div class="sm:col-span-3"><label class="block text-xs font-black mb-1">Khối</label><select id="eb-g" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm">${S.grades.map(g=>`<option value="${g.id}" ${(ex?ex.gradeId:S.tExGrade)===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></div>
           <div class="sm:col-span-5 grid grid-cols-3 gap-1.5">
             <div><label class="block text-xs font-black mb-1">Phút</label><input id="eb-d" type="number" min="1" value="${ex?.duration||45}" class="w-full px-2 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
             <div><label class="block text-xs font-black mb-1">Thoát</label><input id="eb-v" type="number" min="1" value="${ex?.maxViolations||3}" class="w-full px-2 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
@@ -2139,7 +2145,7 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
       }
       const maxAttempts = Math.max(0, parseInt($("eb-ma").value, 10) || 0);
       const examObj = { id, title, gradeId:$("eb-g").value, duration:+$("eb-d").value||45, maxViolations:+$("eb-v").value||3, maxAttempts, extraAttempts:old?.extraAttempts||{}, showAnswers:$("eb-sa").checked, graceMinutes:old?.graceMinutes??5, questions:finalQs, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() };
-      await dbSave("exams", id, examObj);
+      await dbSave("exams", id, examObj); S.tExGrade = examObj.gradeId;
       let cnt = 0; if ($("eb-rg")?.checked) cnt = await regradeExamSubs(examObj, false);
       closeModal(); toast(cnt ? `Đã lưu đề & chấm lại điểm cho ${cnt} bài đã nộp!` : "Đã lưu & cập nhật đề thi trực tiếp!", "success");
     };
