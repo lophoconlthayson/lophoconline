@@ -215,6 +215,10 @@
 
     const uid = (p="id") => p + "_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2,7);
     const esc = s => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+    const fmtTS = ts => ts ? new Date(ts).toLocaleString("vi-VN",{hour:"2-digit",minute:"2-digit",second:"2-digit",day:"2-digit",month:"2-digit",year:"numeric"}) : "";
+    const subEnd = s => s.endedAt || s.createdAt || null;
+    const subDur = s => { const a=s.startedAt,b=subEnd(s); if(!a||!b||b<a) return ""; const t=Math.round((b-a)/1000), m=Math.floor(t/60), sc=t%60; return m?`${m} phút ${sc} giây`:`${sc} giây`; };
+    const timeLine = s => `🕐 Vào thi: ${fmtTS(s.startedAt)||"không ghi nhận"} • 🏁 Nộp bài: ${fmtTS(subEnd(s))}${subDur(s)?` • ⏳ Làm trong ${subDur(s)}`:""}`;
     const fmtT = ts => ts ? new Date(ts).toLocaleString("vi-VN",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"}) : "";
     const loadLS = c => { try { return JSON.parse(localStorage.getItem(LS_PFX+c)||"[]"); } catch { return []; } };
     const saveLS = (c,a) => localStorage.setItem(LS_PFX+c, JSON.stringify(a));
@@ -1326,6 +1330,7 @@
         <div class="p-4 rounded-2xl bg-gradient-to-r from-violet-100 to-fuchsia-100 flex flex-wrap justify-between items-center gap-2">
           <div class="space-y-1">
             <div class="font-black text-violet-950">${esc(sub.mascot||"")} ${esc(sub.studentName)} • ${fmtT(sub.createdAt)} ${sub.attemptNo?`<span class="px-2 py-0.5 rounded-full bg-white/80 text-violet-800 text-[11px]">Lần ${sub.attemptNo}</span>`:""}</div>
+            <div class="text-xs font-bold text-slate-600">${timeLine(sub)}</div>
             <div class="text-xs font-bold text-slate-600">Tự chấm: ${sub.autoScore??0}đ • Tự luận: ${sub.essayScore!=null?sub.essayScore+"đ":"Chờ chấm"} ${sub.sticker?`• ${esc(sub.sticker)}`:""}</div>
             <div class="flex flex-wrap gap-1.5 text-[11px] font-black">
               <span class="px-2 py-0.5 rounded-lg ${isBadReason?"bg-rose-100 text-rose-700":"bg-white/80 text-slate-700"}">📌 Lý do nộp: ${esc(reasonTxt)}</span>
@@ -1606,7 +1611,7 @@
         html = `<div class="space-y-4">
           <h3 class="font-black text-violet-900">🏆 Kết quả Cuộc thi (${myEx.length})</h3>
           ${myEx.length ? myEx.map(s=>{ const ex=S.exams.find(e=>e.id===s.examId), hasR=Object.keys(s.editedEssayImages||{}).length>0;
-            return `<div class="card p-4 flex flex-wrap justify-between items-center gap-2"><div><div class="font-black">${esc(ex?.title||"Cuộc thi")} ${s.attemptNo?`<span class="ml-1 px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 text-[11px]">Lần ${s.attemptNo}</span>`:""}</div><div class="text-xs text-slate-500 font-bold">Tự chấm: ${s.autoScore??0}đ • Tự luận: ${s.essayScore!=null?s.essayScore+"đ":"Chờ chấm"} ${hasR?"• ✏️ Có bút đỏ":""} • ${fmtT(s.createdAt)}</div>${s.feedback?`<div class="text-xs text-violet-700 font-bold mt-1">👨‍🏫 ${esc(s.feedback)}</div>`:""}</div><div class="flex items-center gap-3"><span class="text-xl font-black text-emerald-700">${s.totalScore??s.autoScore??0}đ</span><button onclick="openExReview('${s.id}')" class="btn-3d px-3 py-1.5 rounded-xl bg-violet-600 text-white font-black text-xs">🔍 Xem chi tiết & Đáp án</button></div></div>`;
+            return `<div class="card p-4 flex flex-wrap justify-between items-center gap-2"><div><div class="font-black">${esc(ex?.title||"Cuộc thi")} ${s.attemptNo?`<span class="ml-1 px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 text-[11px]">Lần ${s.attemptNo}</span>`:""}</div><div class="text-xs text-slate-500 font-bold">Tự chấm: ${s.autoScore??0}đ • Tự luận: ${s.essayScore!=null?s.essayScore+"đ":"Chờ chấm"} ${hasR?"• ✏️ Có bút đỏ":""}</div><div class="text-xs font-bold text-slate-500">${timeLine(s)}</div>${s.feedback?`<div class="text-xs text-violet-700 font-bold mt-1">👨‍🏫 ${esc(s.feedback)}</div>`:""}</div><div class="flex items-center gap-3"><span class="text-xl font-black text-emerald-700">${s.totalScore??s.autoScore??0}đ</span><button onclick="openExReview('${s.id}')" class="btn-3d px-3 py-1.5 rounded-xl bg-violet-600 text-white font-black text-xs">🔍 Xem chi tiết & Đáp án</button></div></div>`;
           }).join("") : `<div class="text-xs text-slate-500 font-bold">Chưa có kết quả thi.</div>`}
           <h3 class="font-black text-violet-900 pt-2">📝 Kết quả Bài tập (${myHw.length})</h3>
           ${myHw.length ? myHw.map(s=>{ const hw=S.homeworks.find(h=>h.id===s.hwId), imgs=(s.images||[]).map((u,i)=>({u:s.editedImages?.[i]||u,e:!!s.editedImages?.[i]}));
@@ -1679,7 +1684,7 @@
         const ok = await confirmBox("Bắt đầu làm bài kiểm tra?", `Cuộc thi "${ex.title}" giới hạn ${info.max} lượt thi. Đây là lượt thứ ${info.used + 1}/${info.max} của em (thời gian ${ex.duration} phút). Em đã sẵn sàng chưa?`, "⚡");
         if (!ok) return;
       }
-      S.ex=ex; S.exAns={}; S.exImgs={}; S.exViols=[]; S.exAway=null; S.exLastWarn=0; S.exGrace=false; S.exSubmitting=false; S.exLeft=(+ex.duration||15)*60; S.view="exam_taking";
+      S.ex=ex; S.exAns={}; S.exImgs={}; S.exViols=[]; S.exAway=null; S.exLastWarn=0; S.exGrace=false; S.exSubmitting=false; S.exLeft=(+ex.duration||15)*60; S.exStartAt=Date.now(); S.view="exam_taking";
       document.documentElement.requestFullscreen?.().catch(()=>{});
       document.addEventListener("visibilitychange", visH); window.addEventListener("blur", blurH); window.addEventListener("focus", retH);
       clearInterval(S.exTimer);
@@ -1739,7 +1744,7 @@
       (ex.questions||[]).forEach((q, i) => { if (S.exAns[q.id] !== undefined) answersByIdx[String(i)] = S.exAns[q.id]; });
       const { autoScore, det } = gradeObj(ex, S.exAns, answersByIdx), hasE = (ex.questions||[]).some(q=>q.type==="essay"), sid = uid("exs");
       try {
-        await dbSave("examSubs", sid, { examId:ex.id, gradeId:S.student.gradeId, studentId:S.student.id||"", studentUsername:S.student.username||"", studentName:S.student.name, mascot:S.student.mascot, answers:S.exAns, answersByIdx, essayImages:S.exImgs, editedEssayImages:{}, autoScore, essayScore:hasE?null:0, totalScore:autoScore, detailScores:det, violations:S.exViols, submitReason:reason, attemptNo:info.used+1, createdAt:Date.now() });
+        await dbSave("examSubs", sid, { examId:ex.id, gradeId:S.student.gradeId, studentId:S.student.id||"", studentUsername:S.student.username||"", studentName:S.student.name, mascot:S.student.mascot, answers:S.exAns, answersByIdx, essayImages:S.exImgs, editedEssayImages:{}, autoScore, essayScore:hasE?null:0, totalScore:autoScore, detailScores:det, violations:S.exViols, submitReason:reason, attemptNo:info.used+1, startedAt:S.exStartAt||null, endedAt:Date.now(), createdAt:Date.now() });
       } finally { S.exSubmitting = false; }
       S.ex=null; S.view="student"; S.sTab="scores"; if(typeof confetti==="function") confetti({particleCount:80,spread:70});
       toast(`Đã nộp (Lần ${info.used+1})! Tự chấm: ${autoScore}đ`,"success"); render(); setTimeout(()=>openExReview(sid), 250);
@@ -1912,16 +1917,57 @@
             <div class="flex flex-wrap gap-1.5">
               <button onclick="openExB('${ex.id}')" class="px-2.5 py-1 rounded-xl bg-violet-50 text-violet-700 font-black text-xs">✏️ Sửa & Barem</button>
               ${subs.length?`<button onclick="regradeExam('${ex.id}')" class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900 font-black text-xs">🔄 Chấm lại</button>`:""}
+              ${subs.length?`<button onclick="openExStats('${ex.id}')" class="px-2.5 py-1 rounded-xl bg-sky-50 text-sky-700 font-black text-xs">📈 Thống kê câu sai</button>`:""}
               <button onclick="expXlsx('${ex.id}')" class="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 font-black text-xs">📊 Excel</button>
               <button onclick="delEx('${ex.id}')" class="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 font-black text-xs">🗑️</button>
             </div></div>
-            ${subs.length?`<div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead class="text-xs text-slate-500 border-b"><tr><th class="py-1.5">Học sinh</th><th>Lần</th><th>Tự chấm</th><th>Tổng</th><th>Vi phạm</th><th class="text-right">Thao tác</th></tr></thead><tbody class="divide-y">${subs.map(s=>{
+            ${subs.length?`<div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead class="text-xs text-slate-500 border-b"><tr><th class="py-1.5">Học sinh</th><th>Lần</th><th>Vào thi</th><th>Nộp bài</th><th>Tự chấm</th><th>Tổng</th><th>Vi phạm</th><th class="text-right">Thao tác</th></tr></thead><tbody class="divide-y">${subs.map(s=>{
               const sk = getSubStuKey(s), used = subs.filter(x=>getSubStuKey(x)===sk).length, exA = Number(ex.extraAttempts?.[sk])||0, effMax = bm>0 ? bm+exA : 0;
               const rs = s.submitReason || "", rsWarn = /vi phạm|hết giờ/i.test(rs);
-              return `<tr><td class="py-2"><div class="font-extrabold">${esc(s.mascot||"")} ${esc(s.studentName)}</div>${rs?`<div class="text-[10px] font-bold ${rsWarn?"text-rose-600":"text-slate-400"}">${esc(rs)}</div>`:""}</td><td class="text-xs font-bold ${effMax&&used>=effMax?"text-rose-600":"text-slate-600"}">${s.attemptNo?`#${s.attemptNo}`:`${used}`}${effMax?` / ${effMax}`:""}</td><td class="font-bold text-sky-700">${s.autoScore??0}</td><td class="font-black text-emerald-700">${s.totalScore??s.autoScore??0}</td><td><button onclick="viewViols('${s.id}')" class="px-2 py-0.5 rounded text-xs font-black ${(s.violations||[]).length?"bg-rose-100 text-rose-700":"bg-emerald-50 text-emerald-700"}">${(s.violations||[]).length} lần</button></td><td class="text-right space-x-1 whitespace-nowrap">${bm>0?`<button onclick="grantExAttempt('${ex.id}','${s.id}')" class="px-2 py-1 rounded-lg bg-sky-100 text-sky-800 font-black text-xs" title="Cấp thêm 1 lượt thi cho học sinh này">➕ +1</button>`:""}<button onclick="openGrade('${s.id}',true)" class="px-2 py-1 rounded-lg bg-violet-600 text-white font-black text-xs">✏️ Chấm TL</button><button onclick="openExReview('${s.id}')" class="px-2 py-1 rounded-lg bg-sky-500 text-white font-black text-xs">🔍</button><button onclick="exportPDF('${s.id}',true)" class="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-xs">📄</button><button onclick="delExSub('${s.id}')" class="px-2 py-1 rounded-lg bg-slate-100 text-rose-600 font-black text-xs" title="Xóa lượt thi này">🗑️</button></td></tr>`;
+              return `<tr><td class="py-2"><div class="font-extrabold">${esc(s.mascot||"")} ${esc(s.studentName)}</div>${rs?`<div class="text-[10px] font-bold ${rsWarn?"text-rose-600":"text-slate-400"}">${esc(rs)}</div>`:""}</td><td class="text-xs font-bold ${effMax&&used>=effMax?"text-rose-600":"text-slate-600"}">${s.attemptNo?`#${s.attemptNo}`:`${used}`}${effMax?` / ${effMax}`:""}</td><td class="text-xs font-bold text-slate-600 whitespace-nowrap">${fmtTS(s.startedAt)||"—"}</td><td class="text-xs font-bold text-slate-600 whitespace-nowrap">${fmtTS(subEnd(s))}${subDur(s)?`<div class="text-[10px] text-slate-400">⏳ ${subDur(s)}</div>`:""}</td><td class="font-bold text-sky-700">${s.autoScore??0}</td><td class="font-black text-emerald-700">${s.totalScore??s.autoScore??0}</td><td><button onclick="viewViols('${s.id}')" class="px-2 py-0.5 rounded text-xs font-black ${(s.violations||[]).length?"bg-rose-100 text-rose-700":"bg-emerald-50 text-emerald-700"}">${(s.violations||[]).length} lần</button></td><td class="text-right space-x-1 whitespace-nowrap">${bm>0?`<button onclick="grantExAttempt('${ex.id}','${s.id}')" class="px-2 py-1 rounded-lg bg-sky-100 text-sky-800 font-black text-xs" title="Cấp thêm 1 lượt thi cho học sinh này">➕ +1</button>`:""}<button onclick="openGrade('${s.id}',true)" class="px-2 py-1 rounded-lg bg-violet-600 text-white font-black text-xs">✏️ Chấm TL</button><button onclick="openExReview('${s.id}')" class="px-2 py-1 rounded-lg bg-sky-500 text-white font-black text-xs">🔍</button><button onclick="exportPDF('${s.id}',true)" class="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-xs">📄</button><button onclick="delExSub('${s.id}')" class="px-2 py-1 rounded-lg bg-slate-100 text-rose-600 font-black text-xs" title="Xóa lượt thi này">🗑️</button></td></tr>`;
             }).join("")}</tbody></table></div>`:`<div class="text-xs text-slate-400 italic">Chưa có học sinh thi.</div>`}</div>`;
         }).join("") : `<div class="card p-8 text-center font-bold text-slate-500">${curG?esc(curG.name)+" chưa có đề thi nào.":"Chưa có khối lớp nào."}</div>`}</div>`;
     }
+
+    window.openExStats = id => {
+      const ex = S.exams.find(e=>e.id===id); if (!ex) return;
+      const seen = new Set(), subs = [];
+      for (const x of S.examSubs.filter(x=>x.examId===id).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))) { const k=getSubStuKey(x); if(!seen.has(k)){ seen.add(k); subs.push(x); } }
+      if (!subs.length) return toast("Chưa có học sinh nào làm đề này.","info");
+      const n = subs.length, dets = subs.map(x=>gradeObj(ex, x.answers||{}, x.answersByIdx||null).det), tM = {mc:"Trắc nghiệm",tf:"Đúng/Sai",short:"Trả lời ngắn"};
+      const pc = v => Math.round(100*v/n);
+      const rows = [];
+      (ex.questions||[]).forEach((q,i)=>{
+        if (q.type==="essay") return;
+        const p = Number(q.points)||1; let ok=0, part=0, wrong=0, blank=0; const bad=[], dist={};
+        subs.forEach((x,j)=>{
+          const sc = dets[j][q.id]||0, a = getSubAns(x,q,i), isB = isAnsBlank(q,a);
+          if (q.type==="mc") { const k = isB?"—":String(a).trim().toUpperCase(); dist[k]=(dist[k]||0)+1; }
+          if (sc>=p-1e-9) ok++; else { if (sc>0) part++; else wrong++; if (isB) blank++; bad.push(`${x.mascot||""} ${x.studentName}${sc>0?" (một phần)":isB?" (bỏ trống)":""}`); }
+        });
+        rows.push({i,q,p,ok,part,wrong,blank,bad,dist,rate:pc(part+wrong)});
+      });
+      const sortIdx = S.statSort==="idx";
+      const list = [...rows].sort((a,b)=> sortIdx ? a.i-b.i : (b.rate-a.rate)||(a.i-b.i));
+      const avg = (subs.reduce((t,x)=>t+(x.totalScore??x.autoScore??0),0)/n).toFixed(2), top = [...rows].sort((a,b)=>b.rate-a.rate)[0];
+      const html = `<div class="space-y-3">
+        <div class="p-4 rounded-2xl bg-gradient-to-r from-sky-100 to-violet-100 flex flex-wrap justify-between items-center gap-2">
+          <div class="text-sm font-black text-violet-950">👩‍🎓 ${n} học sinh đã làm • 📊 Điểm trung bình: ${avg}đ${top&&top.rate>0?` • ⚠️ Sai nhiều nhất: Câu ${top.i+1} (${top.rate}%)`:""}</div>
+          <div class="flex gap-1.5"><button onclick="S.statSort='wrong';openExStats('${id}')" class="px-2.5 py-1 rounded-xl text-xs font-black ${sortIdx?"bg-white text-slate-600":"bg-violet-600 text-white"}">Sai nhiều → ít</button><button onclick="S.statSort='idx';openExStats('${id}')" class="px-2.5 py-1 rounded-xl text-xs font-black ${sortIdx?"bg-violet-600 text-white":"bg-white text-slate-600"}">Theo thứ tự câu</button></div>
+        </div>
+        <div class="text-[11px] font-bold text-slate-500">Tính theo bài làm gần nhất của mỗi học sinh. Câu tự luận không thống kê tự động.</div>
+        ${list.length ? list.map(r=>{
+          const col = r.rate>=50?"bg-rose-100 text-rose-700":r.rate>=25?"bg-amber-100 text-amber-800":"bg-emerald-100 text-emerald-700";
+          const key = r.q.type==="mc" ? ["A","B","C","D"].filter(l=>r.dist[l]||r.q.options?.["ABCD".indexOf(l)]).map(l=>`<span class="px-2 py-0.5 rounded-lg ${l===String(r.q.answer||"").toUpperCase()?"bg-emerald-100 text-emerald-800":"bg-slate-100 text-slate-700"}">${l}: ${r.dist[l]||0}${l===String(r.q.answer||"").toUpperCase()?" ✓":""}</span>`).join("")+(r.dist["—"]?`<span class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800">Bỏ trống: ${r.dist["—"]}</span>`:"") : `<span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800">Đáp án: ${esc(String(r.q.answer||""))}</span>`;
+          return `<div class="card p-4"><div class="flex flex-wrap justify-between items-center gap-2 mb-1.5"><span class="px-2 py-0.5 rounded bg-violet-100 text-violet-800 font-black text-xs">Câu ${r.i+1} • ${tM[r.q.type]||""} • ${r.p}đ</span><span class="px-2.5 py-0.5 rounded-full font-black text-xs ${col}">Sai ${r.rate}%</span></div>
+            <div class="text-sm font-bold whitespace-pre-wrap">${esc(r.q.text)}</div>
+            <div class="flex h-2.5 rounded-full overflow-hidden bg-slate-100 my-2"><div class="bg-emerald-400" style="width:${pc(r.ok)}%"></div><div class="bg-amber-300" style="width:${pc(r.part)}%"></div><div class="bg-rose-400" style="width:${pc(r.wrong)}%"></div></div>
+            <div class="text-xs font-bold text-slate-600">✅ ${r.ok} đúng${r.part?` • ⚠️ ${r.part} đúng một phần`:""} • ❌ ${r.wrong} sai${r.blank?` (gồm ${r.blank} bỏ trống)`:""}</div>
+            <div class="flex flex-wrap gap-1.5 text-[11px] font-black mt-1.5">${key}</div>
+            ${r.bad.length?`<details class="mt-1.5"><summary class="text-xs font-black text-rose-700 cursor-pointer">Học sinh chưa đúng hoàn toàn (${r.bad.length})</summary><div class="text-xs font-bold text-slate-600 mt-1">${r.bad.map(esc).join(" • ")}</div></details>`:`<div class="text-xs font-black text-emerald-700 mt-1">🎉 Cả lớp đều làm đúng</div>`}</div>`;
+        }).join("") : `<div class="card p-6 text-center font-bold text-slate-500">Đề này không có câu trắc nghiệm / đúng sai / trả lời ngắn để thống kê.</div>`}</div>`;
+      openModal(`📈 Thống kê câu sai — ${esc(ex.title)}`, html, "max-w-3xl");
+    };
 
     window.openExB = (exId=null) => {
       if (!S.grades.length) return toast("Tạo Khối lớp trước!","warn");
@@ -2162,7 +2208,7 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
       await dbDel("examSubs", sid); toast("Đã xóa bài thi.", "info");
     };
     window.viewViols = id => { const s=S.examSubs.find(x=>x.id===id), v=s?.violations||[]; openModal(`🛡️ Vi phạm — ${esc(s?.studentName)}`, v.length?v.map((x,i)=>`<div class="p-2.5 rounded-xl bg-rose-50 border mb-1.5 text-sm flex justify-between font-bold"><span>Lần ${i+1}: ${esc(x.reason)}</span><span>${esc(x.time)} ${x.durationSec?`(${x.durationSec}s)`:""}</span></div>`).join(""):`<div class="text-center font-bold text-emerald-700 p-4">✅ Không vi phạm!</div>`,"max-w-md"); };
-    window.expXlsx = id => { if(!window.XLSX) return; const ex=S.exams.find(e=>e.id===id), ws=XLSX.utils.json_to_sheet(S.examSubs.filter(s=>s.examId===id).map((s,i)=>({STT:i+1,"Học sinh":s.studentName,"Tự chấm":s.autoScore??0,"Tự luận":s.essayScore??"","Tổng":s.totalScore??s.autoScore??0,"Vi phạm":(s.violations||[]).length}))); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,"KQ"); XLSX.writeFile(wb,`KQ_${(ex?.title||"Thi").replace(/\s+/g,"_")}.xlsx`); };
+    window.expXlsx = id => { if(!window.XLSX) return; const ex=S.exams.find(e=>e.id===id), ws=XLSX.utils.json_to_sheet(S.examSubs.filter(s=>s.examId===id).map((s,i)=>({STT:i+1,"Học sinh":s.studentName,"Giờ vào thi":fmtTS(s.startedAt),"Giờ nộp bài":fmtTS(subEnd(s)),"Thời gian làm":subDur(s),"Tự chấm":s.autoScore??0,"Tự luận":s.essayScore??"","Tổng":s.totalScore??s.autoScore??0,"Vi phạm":(s.violations||[]).length}))); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,"KQ"); XLSX.writeFile(wb,`KQ_${(ex?.title||"Thi").replace(/\s+/g,"_")}.xlsx`); };
 
     // --- 9.2b Quản lý tài khoản học sinh ---
     function tStuHTML() {
