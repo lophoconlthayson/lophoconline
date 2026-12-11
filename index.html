@@ -6,7 +6,7 @@
   <title>Lớp học Thầy Sơn — Học Tập & Đấu Trường THCS</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
@@ -18,19 +18,115 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   <style>
-    * { font-family: 'Nunito', sans-serif; }
-    body { background: linear-gradient(135deg, #fdf4ff 0%, #eff6ff 50%, #ecfdf5 100%); min-height: 100vh; }
-    .btn-3d { transition: transform .1s, box-shadow .1s; box-shadow: 0 3px 0 rgba(0,0,0,.15); }
-    .btn-3d:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.15); }
-    .card { background: rgba(255,255,255,.95); border: 2px solid #e9d5ff; border-radius: 1.25rem; box-shadow: 0 6px 20px rgba(124,58,237,.07); }
-    .m-btn { padding: 3px 8px; font-size: 12px; font-weight: 800; border-radius: 8px; background: #f5f3ff; border: 1.5px solid #ddd6fe; color: #5b21b6; }
-    .m-btn:hover { background: #ede9fe; }
-    #ed-canvas { touch-action: none; cursor: crosshair; }
-    .c-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
-    .c-scroll::-webkit-scrollbar-thumb { background: #c4b5fd; border-radius: 99px; }
+    :root{
+      --ink:#1e1b4b; --paper:#fffdf5; --grid:#dbeafe; --sun:#ffc933; --sky:#38bdf8;
+      --coral:#ff6b6b; --mint:#34d399; --grape:#7c3aed; --pink:#f472b6;
+    }
+    *{font-family:'Nunito',sans-serif}
+    h1,h2,h3,.font-display{font-family:'Baloo 2','Nunito',sans-serif;letter-spacing:.2px}
+    html{font-size:16px}
+    body{
+      min-height:100vh;color:var(--ink);
+      background-color:var(--paper);
+      background-image:
+        linear-gradient(var(--grid) 1px,transparent 1px),
+        linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+      background-size:28px 28px;
+    }
+    body::before{ /* lề vở màu đỏ */
+      content:"";position:fixed;top:0;bottom:0;left:clamp(12px,4vw,56px);width:2px;
+      background:rgba(255,107,107,.45);pointer-events:none;z-index:0;
+    }
+    #app-root,header{position:relative;z-index:1}
+
+    /* ---------- Thẻ & nút kiểu miếng dán ---------- */
+    .card{
+      background:#fff;border:3px solid var(--ink);border-radius:1.25rem;
+      box-shadow:5px 5px 0 var(--ink);
+      transition:transform .18s ease, box-shadow .18s ease;
+    }
+    .card.cursor-pointer:hover{transform:translate(-2px,-3px) rotate(-.6deg);box-shadow:8px 9px 0 var(--ink)}
+    .btn-3d{
+      border:2.5px solid var(--ink);box-shadow:0 4px 0 var(--ink);
+      transition:transform .12s, box-shadow .12s, filter .12s;
+      min-height:40px;font-weight:900;
+    }
+    .btn-3d:hover{filter:brightness(1.06);transform:translateY(-1px);box-shadow:0 5px 0 var(--ink)}
+    .btn-3d:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
+    button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,a:focus-visible{
+      outline:3px solid var(--sun);outline-offset:2px}
+    input,textarea,select{font-size:16px!important;min-height:44px;background:#fff}
+    input:focus,textarea:focus,select:focus{border-color:var(--grape)!important;box-shadow:0 0 0 4px rgba(124,58,237,.18)}
+    .m-btn{padding:4px 9px;font-size:13px;font-weight:900;border-radius:10px;background:#fef9c3;border:2px solid var(--ink);color:var(--ink)}
+    .m-btn:hover{background:var(--sun)}
+    #ed-canvas{touch-action:none;cursor:crosshair}
+    .c-scroll::-webkit-scrollbar{width:8px;height:8px}
+    .c-scroll::-webkit-scrollbar-thumb{background:var(--grape);border-radius:99px}
+
+    /* ---------- Header ---------- */
+    header{background:#fff!important;border-bottom:3px solid var(--ink)!important;backdrop-filter:none!important}
+    .logo-badge{animation:logoWobble 5s ease-in-out infinite;transform-origin:50% 80%}
+    @keyframes logoWobble{0%,86%,100%{transform:rotate(0)}90%{transform:rotate(-12deg)}94%{transform:rotate(10deg)}97%{transform:rotate(-5deg)}}
+
+    /* ---------- Tab học sinh (nút bo tròn to, dễ bấm) ---------- */
+    #app-root > .flex.flex-wrap.gap-2.mb-4 > button{min-height:46px;border:2.5px solid var(--ink)!important;font-size:15px!important}
+    #app-root > .flex.flex-wrap.gap-2.mb-4 > button.bg-violet-600{background:var(--grape)!important;transform:translateY(-2px);box-shadow:0 6px 0 var(--ink)}
+
+    /* ---------- Hiệu ứng nền ---------- */
+    #bg-float{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+    #bg-float span{position:absolute;bottom:-60px;font-weight:900;font-family:'Baloo 2',sans-serif;
+      opacity:.16;color:var(--grape);animation:floatUp linear infinite;will-change:transform}
+    @keyframes floatUp{0%{transform:translateY(0) rotate(0)}100%{transform:translateY(-115vh) rotate(360deg)}}
+
+    /* ---------- Trang chủ ---------- */
+    .hero{position:relative;display:grid;gap:1.5rem;align-items:center;grid-template-columns:1fr;
+      padding:1.75rem 1.25rem;margin-bottom:2rem;background:var(--sun);border:3px solid var(--ink);
+      border-radius:2rem;box-shadow:7px 7px 0 var(--ink);overflow:hidden}
+    @media(min-width:768px){.hero{grid-template-columns:1.2fr .8fr;padding:2.5rem 2.5rem}}
+    .hero h2{font-size:clamp(2rem,5vw,3.25rem);line-height:1.05;font-weight:800;color:var(--ink)}
+    .hero p{font-weight:700;color:#422006;max-width:32rem}
+    .hero-stage{position:relative;height:230px}
+    .hero-sun{position:absolute;right:6%;top:4%;width:70px;height:70px;border-radius:50%;background:#fff;border:3px solid var(--ink);
+      animation:pulse 3s ease-in-out infinite}
+    @keyframes pulse{50%{transform:scale(1.12)}}
+    .rocket{position:absolute;left:50%;top:50%;font-size:96px;line-height:1;animation:fly 3.6s ease-in-out infinite;filter:drop-shadow(4px 5px 0 rgba(30,27,75,.35))}
+    @keyframes fly{0%,100%{transform:translate(-50%,-50%) rotate(-4deg)}50%{transform:translate(-44%,-64%) rotate(5deg)}}
+    .orbit{position:absolute;font-size:34px;font-weight:900;font-family:'Baloo 2',sans-serif;background:#fff;border:3px solid var(--ink);
+      border-radius:14px;padding:0 10px;box-shadow:3px 3px 0 var(--ink);animation:bob 3s ease-in-out infinite}
+    .orbit:nth-of-type(2){left:2%;top:12%;animation-delay:-.8s;background:#bae6fd}
+    .orbit:nth-of-type(3){left:6%;bottom:6%;animation-delay:-1.6s;background:#fbcfe8}
+    .orbit:nth-of-type(4){right:2%;bottom:10%;animation-delay:-2.2s;background:#bbf7d0}
+    @keyframes bob{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-12px) rotate(4deg)}}
+    .hero-cta{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.25rem}
+    .hero-cta .btn-3d{font-size:1.05rem;padding:.8rem 1.4rem;border-radius:1.1rem}
+    .grade-card:nth-child(4n+1){--c:#c4b5fd}.grade-card:nth-child(4n+2){--c:#7dd3fc}
+    .grade-card:nth-child(4n+3){--c:#86efac}.grade-card:nth-child(4n+4){--c:#fdba74}
+    .grade-card{overflow:hidden}
+    .grade-card .gc-top{background:var(--c);margin:-1.25rem -1.25rem 1rem;padding:1.1rem 1.25rem;border-bottom:3px solid var(--ink);
+      display:flex;align-items:center;justify-content:space-between}
+    .grade-card .gc-ic{font-size:2.6rem;line-height:1;display:inline-block;transition:transform .3s}
+    .grade-card:hover .gc-ic{animation:jump .6s ease}
+    @keyframes jump{30%{transform:translateY(-14px) scale(1.15)}60%{transform:translateY(0) rotate(-10deg)}100%{transform:none}}
+    .pop-in{animation:popIn .55s cubic-bezier(.2,1.4,.4,1) both}
+    @keyframes popIn{from{opacity:0;transform:scale(.85) translateY(14px)}to{opacity:1;transform:none}}
+
+    /* ---------- Toast & modal ---------- */
+    #toast-box > *{border:3px solid var(--ink)!important;box-shadow:4px 4px 0 var(--ink)!important;border-radius:1rem!important;font-weight:800}
+    #app-modal-box,#cf-modal > div{border:3px solid var(--ink)!important;box-shadow:8px 8px 0 var(--ink)!important}
+    #app-modal:not(.hidden) #app-modal-box,#cf-modal:not(.hidden) > div{animation:popIn .35s cubic-bezier(.2,1.4,.4,1)}
+
+    @media(max-width:640px){
+      .card{box-shadow:4px 4px 0 var(--ink)} body::before{display:none}
+      .hero-stage{height:170px}.rocket{font-size:72px}
+    }
+    @media(prefers-reduced-motion:reduce){
+      *,*::before,*::after{animation:none!important;transition:none!important}
+      #bg-float{display:none}
+    }
   </style>
 </head>
 <body class="text-slate-800">
+  <div id="bg-float" aria-hidden="true"></div>
   <div id="toast-box" class="fixed top-4 right-4 z-[9999] flex flex-col gap-2 max-w-sm"></div>
 
   <div id="cf-modal" class="hidden fixed inset-0 z-[9998] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
@@ -62,9 +158,9 @@
   <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b-2 border-purple-100">
     <div class="max-w-6xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-3 cursor-pointer" onclick="goHome()">
-        <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white flex items-center justify-center text-xl shadow">🎓</div>
+        <div class="logo-badge w-11 h-11 rounded-2xl bg-[#ffc933] border-[3px] border-[#1e1b4b] flex items-center justify-center text-2xl shadow-[2px_2px_0_#1e1b4b]">🎓</div>
         <div>
-          <h1 class="text-lg font-black text-violet-900 leading-tight">Lớp học Thầy Sơn</h1>
+          <h1 class="text-xl font-extrabold text-[#1e1b4b] leading-tight">Lớp học Thầy Sơn</h1>
           <div class="flex flex-wrap items-center gap-1.5 text-xs font-bold">
             <span id="cloud-st" class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Đang kết nối...</span>
             <span id="cld-bdg" class="hidden px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">☁️ Cloudinary</span>
@@ -1261,7 +1357,7 @@
         a.innerHTML=`<button onclick="seedData()" class="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-900 font-extrabold text-xs">✨ Mẫu</button><button onclick="logoutT()" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 font-extrabold text-xs">🚪 Đăng xuất</button>`;
       } else {
         b.classList.add("hidden");
-        a.innerHTML = S.view==="landing" ? `<button onclick="openStuAuth('login')" class="btn-3d px-3 py-1.5 rounded-xl bg-sky-500 text-white font-extrabold text-xs">🔑 Học sinh</button><button onclick="openMobEntry()" class="btn-3d px-3 py-1.5 rounded-xl bg-emerald-500 text-white font-extrabold text-xs">📱 Gửi ảnh ĐT→PC</button><button onclick="openTLogin()" class="btn-3d px-3 py-1.5 rounded-xl bg-violet-600 text-white font-extrabold text-xs">👨‍🏫 Giáo viên</button>` : "";
+        a.innerHTML = S.view==="landing" ? `<button onclick="openStuAuth('login')" class="btn-3d px-3 py-1.5 rounded-xl bg-sky-400 text-[#1e1b4b] font-extrabold text-sm">🔑 Học sinh</button><button onclick="openMobEntry()" class="btn-3d px-3 py-1.5 rounded-xl bg-emerald-400 text-[#1e1b4b] font-extrabold text-sm">📱 Gửi ảnh</button><button onclick="openTLogin()" class="btn-3d px-3 py-1.5 rounded-xl bg-[#7c3aed] text-white font-extrabold text-sm">👨‍🏫 Giáo viên</button>` : "";
       }
       const root = $("app-root");
       if (S.view==="mobile_transfer") renderMob(root);
@@ -1274,16 +1370,31 @@
 
     function renderLanding(root) {
       const gs = [...S.grades].sort((a,b)=>(a.name||"").localeCompare(b.name||""));
-      const gr = ["from-violet-500 to-fuchsia-500","from-sky-500 to-indigo-500","from-emerald-500 to-teal-500","from-amber-500 to-orange-500"];
-      root.innerHTML = `<div class="text-center max-w-2xl mx-auto mb-6">
-          <h2 class="text-3xl font-black text-violet-950 mb-1.5">Chào mừng đến Lớp học Thầy Sơn! 🚀</h2>
-          <p class="text-slate-600 font-semibold text-sm mb-4">Đăng nhập bằng tài khoản học sinh để lưu xuyên suốt điểm bài tập, kết quả thi và nhận xét của thầy.</p>
-          ${gs.length ? `<div class="flex flex-wrap justify-center gap-2.5">
-            <button onclick="openStuAuth('login')" class="btn-3d px-5 py-2.5 rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white font-black text-sm">🔑 Đăng nhập Học sinh</button>
-            <button onclick="openStuAuth('register')" class="btn-3d px-5 py-2.5 rounded-2xl bg-white border-2 border-violet-300 text-violet-800 font-black text-sm">📝 Đăng ký tài khoản mới</button>
-          </div>` : ""}
-        </div>
-        ${gs.length ? `<div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">${gs.map((g,i)=>`<div onclick="openGPass('${g.id}')" class="card p-5 cursor-pointer hover:-translate-y-1 transition-all"><div class="w-12 h-12 rounded-2xl bg-gradient-to-br ${gr[i%4]} text-white flex items-center justify-center text-2xl mb-3 shadow">${esc(g.icon||"📚")}</div><div class="flex justify-between"><h3 class="text-lg font-black">${esc(g.name)}</h3><span>🔒</span></div><p class="text-xs text-slate-500 font-bold mb-3">${esc(g.desc||"Không gian riêng tư")}</p><div class="flex justify-between text-xs font-extrabold text-violet-700 bg-violet-50 px-3 py-1.5 rounded-xl"><span>👩‍🎓 ${S.students.filter(s=>s.gradeId===g.id).length} HS</span><span>📝 ${S.homeworks.filter(h=>h.gradeId===g.id).length} BT</span><span>🏆 ${S.exams.filter(e=>e.gradeId===g.id).length} Đề</span></div></div>`).join("")}</div>` : `<div class="card p-8 text-center max-w-md mx-auto"><h3 class="text-lg font-black mb-3">Chưa có khối lớp nào</h3><button onclick="openTLogin()" class="btn-3d px-6 py-2.5 rounded-2xl bg-violet-600 text-white font-black">👨‍🏫 Đăng nhập Giáo viên</button></div>`}`;
+      const cards = gs.map((g,i)=>`<div onclick="openGPass('${g.id}')" style="animation-delay:${i*90}ms" class="card grade-card pop-in p-5 cursor-pointer">
+          <div class="gc-top"><span class="gc-ic">${esc(g.icon||"📚")}</span><span class="text-2xl" title="Cần mật khẩu khối">🔒</span></div>
+          <h3 class="text-2xl font-extrabold leading-none mb-1">${esc(g.name)}</h3>
+          <p class="text-sm text-slate-600 font-bold mb-3">${esc(g.desc||"Không gian riêng tư")}</p>
+          <div class="grid grid-cols-3 gap-1.5 text-center text-xs font-black">
+            <div class="rounded-xl bg-violet-100 border-2 border-[#1e1b4b] py-1.5">👩‍🎓<br>${S.students.filter(s=>s.gradeId===g.id).length} HS</div>
+            <div class="rounded-xl bg-sky-100 border-2 border-[#1e1b4b] py-1.5">📝<br>${S.homeworks.filter(h=>h.gradeId===g.id).length} Bài tập</div>
+            <div class="rounded-xl bg-amber-100 border-2 border-[#1e1b4b] py-1.5">🏆<br>${S.exams.filter(e=>e.gradeId===g.id).length} Đề thi</div>
+          </div></div>`).join("");
+      root.innerHTML = `<section class="hero">
+          <div>
+            <h2>Chào em, vào lớp thôi! 🎒</h2>
+            <p class="mt-3 text-base">Làm bài tập, thi đấu trường và xem điểm cùng nhận xét của Thầy Sơn ở một nơi.</p>
+            ${gs.length ? `<div class="hero-cta">
+              <button onclick="openStuAuth('login')" class="btn-3d bg-[#7c3aed] text-white">🔑 Vào lớp</button>
+              <button onclick="openStuAuth('register')" class="btn-3d bg-white text-[#1e1b4b]">📝 Tạo tài khoản</button>
+            </div>` : ""}
+          </div>
+          <div class="hero-stage" aria-hidden="true">
+            <div class="hero-sun"></div><div class="rocket">🚀</div>
+            <span class="orbit">π</span><span class="orbit">√</span><span class="orbit">x²</span>
+          </div>
+        </section>
+        ${gs.length ? `<h3 class="text-2xl font-extrabold mb-3">Chọn khối lớp của em 👇</h3><div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">${cards}</div>`
+        : `<div class="card p-8 text-center max-w-md mx-auto"><div class="text-5xl mb-2">🏫</div><h3 class="text-xl font-extrabold mb-3">Lớp chưa mở cửa</h3><p class="text-sm font-bold text-slate-600 mb-4">Chưa có khối lớp nào. Giáo viên đăng nhập để tạo khối.</p><button onclick="openTLogin()" class="btn-3d px-6 py-2.5 rounded-2xl bg-[#7c3aed] text-white">👨‍🏫 Đăng nhập Giáo viên</button></div>`}`;
     }
 
     // --- ĐĂNG NHẬP & ĐĂNG KÝ TÀI KHOẢN HỌC SINH ---
@@ -2293,6 +2404,16 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
       toast("Đã tạo dữ liệu mẫu!","success");
     };
 
+
+    // Nền động: ký hiệu toán học bay lên
+    (function(){
+      const box=document.getElementById("bg-float"); if(!box) return;
+      const sy=["π","+","−","×","÷","√","∑","x²","=","∞","%","∠","△","7","3","½"];
+      for(let i=0;i<18;i++){const e=document.createElement("span");e.textContent=sy[i%sy.length];
+        e.style.left=(Math.random()*96)+"%";e.style.fontSize=(22+Math.random()*34)+"px";
+        e.style.animationDuration=(16+Math.random()*18)+"s";e.style.animationDelay=(-Math.random()*30)+"s";
+        e.style.color=["#7c3aed","#0ea5e9","#f472b6","#10b981","#f59e0b"][i%5];box.appendChild(e);}
+    })();
     window.render = render;
     (async function boot() {
       await initDB();
