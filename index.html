@@ -187,7 +187,7 @@
       projectId: "stem-b5970",
       appId: "1:862573219408:web:b4b5a9464945e26ff94b55"
     };
-    const COLS = { grades:"edu_grades", students:"edu_students", homeworks:"edu_homeworks", hwSubs:"edu_hw_subs", exams:"edu_exams", examSubs:"edu_exam_subs", chat:"edu_chat", transfers:"edu_transfers", settings:"edu_settings" };
+    const COLS = { grades:"edu_grades", students:"edu_students", homeworks:"edu_homeworks", hwSubs:"edu_hw_subs", exams:"edu_exams", examSubs:"edu_exam_subs", chat:"edu_chat", live:"edu_live", transfers:"edu_transfers", settings:"edu_settings" };
     const LS_PFX = "lhts_v3_";
     const MASCOTS = ["🐱","🦊","🐼","🐰","🐻","🦁","🐸","🦄","🚀","🌟"];
     const STICKERS = ["🌟 Xuất sắc quá!","🔥 Đỉnh của chóp!","👏 Trình bày sạch đẹp!","💪 Cố gắng thêm nhé!","💡 Ý tưởng thông minh!"];
@@ -201,7 +201,7 @@
     const S = {
       cloud: false, db: null, view: "landing", student: null, sTab: "hw",
       tAuth: sessionStorage.getItem("lhts_teacher") === "1", tTab: "hw", tChatGid: null,
-      grades: [], students: [], homeworks: [], hwSubs: [], exams: [], examSubs: [], chat: [],
+      grades: [], students: [], homeworks: [], hwSubs: [], exams: [], examSubs: [], chat: [], live: [],
       stuFilterG: "ALL", stuSearch: "",
       settings: { username: "abc", password: "1234", cldName: "", cldPreset: "" },
       ex: null, exTimer: null, exLeft: 0, exAns: {}, exImgs: {}, exViols: [], exAway: null, exLastWarn: 0, exGrace: false, exGraceInt: null, exSubmitting: false,
@@ -215,6 +215,68 @@
 
     const uid = (p="id") => p + "_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2,7);
     const esc = s => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+    // ===== Hẹn giờ mở/khóa =====
+    const toTs = v => v ? (new Date(v).getTime() || null) : null;
+    const toLocalInput = ts => { if(!ts) return ""; const d=new Date(ts), p=n=>String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+    const schedState = it => { const n=Date.now(), o=it.openAt||0, c=it.closeAt||0; if(o&&n<o) return "upcoming"; if(c&&n>=c) return "closed"; return "open"; };
+    const schedBadge = (it, teacher=false) => {
+      const st=schedState(it), b=(cls,t)=>`<span class="px-2 py-0.5 rounded-full text-[11px] font-black ${cls}">${t}</span>`;
+      if(st==="upcoming") return b("bg-amber-100 text-amber-800",`🕒 Chưa mở • mở lúc ${fmtT(it.openAt)}${it.closeAt?` • khóa ${fmtT(it.closeAt)}`:""}`);
+      if(st==="closed") return b("bg-rose-100 text-rose-700",`🔒 Đã khóa lúc ${fmtT(it.closeAt)}`);
+      if(it.closeAt) return b("bg-emerald-100 text-emerald-800",`🟢 Đang mở • khóa lúc ${fmtT(it.closeAt)}`);
+      return teacher ? b("bg-emerald-100 text-emerald-800","🟢 Đang mở • không hẹn giờ khóa") : "";
+    };
+    const schedBtn = (col,it) => schedState(it)==="open"
+      ? `<button onclick="schedNow('${col}','${it.id}','lock')" class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900 font-black text-xs">🔒 Khóa ngay</button>`
+      : `<button onclick="schedNow('${col}','${it.id}','open')" class="px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-800 font-black text-xs">🔓 Mở ngay</button>`;
+    const schedForm = (p,it) => `<div class="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-200"><div class="text-xs font-black text-amber-900 mb-1.5">⏰ Hẹn giờ mở / khóa (để trống = mở luôn, không tự khóa)</div><div class="grid grid-cols-1 sm:grid-cols-2 gap-2"><div><label class="block text-xs font-black mb-1">🔓 Tự động mở lúc</label><input id="${p}-open" type="datetime-local" value="${toLocalInput(it?.openAt)}" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div><div><label class="block text-xs font-black mb-1">🔒 Tự động khóa lúc</label><input id="${p}-close" type="datetime-local" value="${toLocalInput(it?.closeAt)}" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div></div></div>`;
+    window.schedNow = async (col,id,act) => {
+      const it=(col==="exams"?S.exams:S.homeworks).find(x=>x.id===id); if(!it) return;
+      const nm = col==="exams" ? "đề thi" : "bài tập";
+      if (act==="lock") {
+        if(!(await confirmBox("Khóa ngay?",`Học sinh sẽ không vào làm ${nm} này được nữa (em đang làm dở vẫn tiếp tục).`,"🔒"))) return;
+        await dbSave(col,id,{...it,closeAt:Date.now()}); toast("🔒 Đã khóa.","success");
+      } else {
+        await dbSave(col,id,{...it,openAt:null,closeAt:(it.closeAt&&it.closeAt>Date.now())?it.closeAt:null}); toast("🔓 Đã mở.","success");
+      }
+    };
+    let _sig="";
+    setInterval(()=>{ if(S.view==="exam_taking"||(S.view!=="student"&&S.view!=="teacher")) return; if(!$("app-modal").classList.contains("hidden")) return;
+      const sig=[...S.exams,...S.homeworks].map(x=>x.id+schedState(x)).join("|"); if(_sig&&sig!==_sig) render(); _sig=sig; },15000);
+
+    // ===== Theo dõi học sinh đang làm bài trực tiếp =====
+    const liveKey = (kind,id) => `${kind}_${id}_${S.student?.id||S.student?.username||"x"}`;
+    async function livePing(kind,item,extra={}) {
+      if(!S.cloud||!S.db||!S.student) return;
+      try { await setDoc(doc(S.db,COLS.live,liveKey(kind,item.id)),{kind,itemId:item.id,title:item.title||"",gradeId:S.student.gradeId,studentId:S.student.id||"",studentName:S.student.name,mascot:S.student.mascot||"",lastBeat:Date.now(),...extra},{merge:true}); } catch(e){ console.warn("live",e); }
+    }
+    async function liveEnd(kind,item) { if(!S.cloud||!S.db||!S.student||!item) return; try { await deleteDoc(doc(S.db,COLS.live,liveKey(kind,item.id))); } catch(e){} }
+    function exLiveBeat() { const ex=S.ex; if(!ex) return; livePing("exam",ex,{startedAt:S.exStartAt||Date.now(),total:(ex.questions||[]).length,answered:(ex.questions||[]).filter(q=>!isAnsBlank(q,S.exAns[q.id])).length,viols:(S.exViols||[]).length}); }
+    function startExLive() { clearInterval(S.exLiveTimer); exLiveBeat(); S.exLiveTimer=setInterval(exLiveBeat,15000); }
+    function startHwLive(hw) { stopHwLive(); S.hwLive=hw; S.hwOpenAt=Date.now(); const beat=()=>livePing("hw",hw,{startedAt:S.hwOpenAt,chars:($("hw-st-t")?.value||"").length,imgs:(S.hwBuf||[]).length}); beat(); S.hwLiveTimer=setInterval(beat,15000); }
+    function stopHwLive() { clearInterval(S.hwLiveTimer); if(S.hwLive){ liveEnd("hw",S.hwLive); S.hwLive=null; } }
+    let _liveSub=false;
+    function ensureLiveSub() {
+      if(_liveSub||!S.cloud||!S.db) return; _liveSub=true;
+      onSnapshot(collection(S.db,COLS.live), snap=>{ S.live=snap.docs.map(d=>({id:d.id,...d.data()})); updLiveUI(); }, err=>{ _liveSub=false; console.warn("live",err); });
+    }
+    function updLiveUI() {
+      const els=document.querySelectorAll("[data-live]"); if(!els.length) return;
+      const now=Date.now(), live=(S.live||[]).filter(r=>now-(r.lastBeat||0)<300000);
+      els.forEach(el=>{
+        const [kind,id]=el.dataset.live.split(":");
+        const rows=live.filter(r=>r.kind===kind&&r.itemId===id).sort((a,b)=>(a.startedAt||0)-(b.startedAt||0));
+        if(!rows.length){ el.innerHTML=""; return; }
+        const on=rows.filter(r=>now-r.lastBeat<45000).length;
+        el.innerHTML=`<div class="mb-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-xs font-black text-emerald-800 mb-1.5"><span class="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse mr-1"></span>Đang ${kind==="exam"?"thi":"làm bài"} trực tiếp: ${on} em${rows.length>on?` • ${rows.length-on} em mất kết nối`:""}</div><div class="flex flex-wrap gap-1.5">${rows.map(r=>{
+          const ok=now-r.lastBeat<45000, mins=Math.max(0,Math.floor((now-(r.startedAt||now))/60000));
+          const det = kind==="exam" ? `${r.answered??0}/${r.total??"?"} câu • ⏱ ${mins}p${r.viols?` • ⚠️ ${r.viols} lần thoát`:""}` : `✍️ ${r.chars||0} ký tự • 🖼️ ${r.imgs||0} ảnh • ⏱ ${mins}p`;
+          return `<span class="px-2.5 py-1 rounded-xl text-[11px] font-black border ${ok?"bg-white border-emerald-300 text-emerald-900":"bg-amber-50 border-amber-300 text-amber-800"}">${ok?"🟢":"🟠"} ${esc(r.mascot||"")} ${esc(r.studentName||"")} — ${det}${ok?"":" (mất kết nối)"}</span>`;
+        }).join("")}</div></div>`;
+      });
+    }
+    setInterval(updLiveUI,5000);
+
     const fmtTS = ts => ts ? new Date(ts).toLocaleString("vi-VN",{hour:"2-digit",minute:"2-digit",second:"2-digit",day:"2-digit",month:"2-digit",year:"numeric"}) : "";
     const subEnd = s => s.endedAt || s.createdAt || null;
     const subDur = s => { const a=s.startedAt,b=subEnd(s); if(!a||!b||b<a) return ""; const t=Math.round((b-a)/1000), m=Math.floor(t/60), sc=t%60; return m?`${m} phút ${sc} giây`:`${sc} giây`; };
@@ -669,7 +731,7 @@
       $("app-modal").classList.remove("hidden");
       renderMath($("app-modal-body"));
     };
-    window.closeModal = () => { $("app-modal").classList.add("hidden"); S.reviewSubId = null; stopTransfer(); stopCam(); };
+    window.closeModal = () => { $("app-modal").classList.add("hidden"); S.reviewSubId = null; stopHwLive(); stopTransfer(); stopCam(); };
     window.zoomImg = src => { $("lightbox-img").src = src; $("lightbox").classList.remove("hidden"); };
     function renderMath(el) {
       if (!el || typeof window.renderMathInElement !== "function") return;
@@ -1371,6 +1433,8 @@
       else if (S.view==="teacher") renderTeacher(root);
       else if (S.view==="exam_taking") renderExamTaking(root);
       renderMath(root);
+      if (S.view==="teacher" && S.tAuth) ensureLiveSub();
+      updLiveUI();
     }
 
     function renderLanding(root) {
@@ -1577,13 +1641,19 @@
           const limBadge = info.max > 0
             ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-black ${info.locked?"bg-rose-100 text-rose-700":"bg-sky-100 text-sky-800"}">🔁 ${info.used}/${info.max} lượt</span>`
             : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">🔁 Không giới hạn</span>`;
-          const actBtn = info.locked
+          const _st = schedState(hw);
+          const actBtn = _st==="upcoming"
+            ? `<button disabled class="w-full py-2 rounded-xl bg-amber-100 text-amber-800 font-black text-sm cursor-not-allowed">🕒 Chưa đến giờ (mở ${fmtT(hw.openAt)})</button>`
+            : _st==="closed"
+            ? `<div class="flex gap-2"><button disabled class="flex-1 py-2 rounded-xl bg-slate-200 text-slate-500 font-black text-sm cursor-not-allowed">🔒 Bài tập đã khóa</button><button onclick="S.sTab='scores';render()" class="btn-3d px-3 py-2 rounded-xl bg-emerald-500 text-white font-black text-xs">⭐ Xem điểm</button></div>`
+            : info.locked
             ? `<div class="flex gap-2"><button disabled class="flex-1 py-2 rounded-xl bg-slate-200 text-slate-500 font-black text-sm cursor-not-allowed">🔒 Đã hết lượt nộp (${info.used}/${info.max})</button><button onclick="S.sTab='scores';render()" class="btn-3d px-3 py-2 rounded-xl bg-emerald-500 text-white font-black text-xs">⭐ Xem điểm</button></div>`
             : `<button onclick="openHwSub('${hw.id}')" class="btn-3d w-full py-2 rounded-xl bg-violet-600 text-white font-black text-sm">${my ? (info.max>0 ? `✏️ Nộp lại (còn ${info.left} lượt)` : "✏️ Nộp lại") : (info.max>0 ? `🚀 Làm & Nộp bài (tối đa ${info.max} lần)` : "🚀 Làm & Nộp bài")}</button>`;
           return `<div class="card p-4 flex flex-col justify-between gap-2.5"><div>
             <div class="flex flex-wrap justify-between items-start gap-1.5 mb-1"><h3 class="font-black text-violet-950">${esc(hw.title)}</h3><div class="flex items-center gap-1 shrink-0">${limBadge}<span class="px-2 py-0.5 rounded-full text-xs font-black ${my?"bg-emerald-100 text-emerald-700":"bg-amber-100 text-amber-700"}">${my?"✅ Đã nộp":"Chưa nộp"}</span></div></div>
             <p class="text-sm text-slate-600 whitespace-pre-wrap">${esc(hw.desc||"")}</p>
             ${(hw.attachments||[]).length?`<div class="flex flex-wrap gap-1.5 mt-2">${hw.attachments.map(s=>`<img src="${s}" onclick="zoomImg(this.src)" class="h-24 rounded-xl border cursor-zoom-in" />`).join("")}</div>`:""}
+            ${schedBadge(hw)?`<div class="mt-1">${schedBadge(hw)}</div>`:""}
             ${hw.due?`<div class="text-xs font-bold text-rose-600 mt-1">⏰ Hạn: ${esc(hw.due)}</div>`:""}</div>
             ${actBtn}</div>`;
         }).join("")}</div>` : `<div class="card p-8 text-center font-bold text-slate-500">Chưa có bài tập nào.</div>`;
@@ -1595,12 +1665,17 @@
           for (const s of subs) { const k = getSubStuKey(s); if (!seenTop.has(k)) { seenTop.add(k); top3.push(s); if (top3.length >= 3) break; } }
           const info = getExLimitInfo(ex), my = subs.find(s=>isMySub(s));
           const limTxt = info.max > 0 ? `🔁 Lượt thi: ${info.used}/${info.max}` : "🔁 Không giới hạn lượt";
-          const startBtn = info.locked
+          const _st = schedState(ex);
+          const startBtn = _st==="upcoming"
+            ? `<button disabled class="flex-1 py-2 rounded-xl bg-amber-100 text-amber-800 font-black text-sm cursor-not-allowed">🕒 Chưa đến giờ (mở ${fmtT(ex.openAt)})</button>`
+            : _st==="closed"
+            ? `<button disabled class="flex-1 py-2 rounded-xl bg-slate-200 text-slate-500 font-black text-sm cursor-not-allowed">🔒 Cuộc thi đã khóa</button>`
+            : info.locked
             ? `<button disabled class="flex-1 py-2 rounded-xl bg-slate-200 text-slate-500 font-black text-sm cursor-not-allowed">🔒 Hết lượt thi (${info.used}/${info.max})</button>`
             : `<button onclick="startEx('${ex.id}')" class="btn-3d flex-1 py-2 rounded-xl bg-gradient-to-r from-fuchsia-500 to-violet-600 text-white font-black text-sm">${my ? (info.max>0 ? `🔄 Thi lại (còn ${info.left} lượt)` : "🔄 Thi lại") : (info.max>0 ? `⚡ Vào thi (${info.max} lượt)` : "⚡ Vào thi")}</button>`;
           return `<div class="card p-4 flex flex-col justify-between gap-2.5"><div>
             <div class="flex justify-between gap-2 mb-1"><h3 class="font-black text-violet-950">🏆 ${esc(ex.title)}</h3><span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 text-xs font-black shrink-0">⏱ ${ex.duration}p</span></div>
-            <div class="text-xs font-bold text-slate-500">📋 ${(ex.questions||[]).length} câu • 🛡️ Max ${ex.maxViolations||3} lần thoát • <span class="${info.locked?"text-rose-600":"text-violet-700"}">${limTxt}</span></div>
+            <div class="text-xs font-bold text-slate-500">📋 ${(ex.questions||[]).length} câu • 🛡️ Max ${ex.maxViolations||3} lần thoát • <span class="${info.locked?"text-rose-600":"text-violet-700"}">${limTxt}</span></div>${schedBadge(ex)?`<div class="mt-1">${schedBadge(ex)}</div>`:""}
             ${top3.length?`<div class="bg-amber-50 rounded-xl p-2 border border-amber-200 text-xs mt-2">${top3.map((s,i)=>`<div class="flex justify-between font-bold"><span>${["🥇","🥈","🥉"][i]} ${esc(s.studentName)}</span><span>${s.totalScore??s.autoScore??0}đ</span></div>`).join("")}</div>`:""}</div>
             <div class="flex gap-2">${startBtn}${my?`<button onclick="openExReview('${my.id}')" class="btn-3d px-3 py-2 rounded-xl bg-emerald-500 text-white font-black text-xs">🔍 Xem bài</button>`:""}</div></div>`;
         }).join("")}</div>` : `<div class="card p-8 text-center font-bold text-slate-500">Chưa có cuộc thi nào.</div>`;
@@ -1628,6 +1703,7 @@
 
     window.openHwSub = hwId => {
       const hw = S.homeworks.find(h=>h.id===hwId); if (!hw) return;
+      { const _s = schedState(hw); if (_s==="upcoming") return toast(`Bài tập chưa mở. Mở lúc ${fmtT(hw.openAt)}.`,"warn"); if (_s==="closed") return toast("Bài tập đã khóa, em không thể nộp.","error"); }
       const info = getHwLimitInfo(hw);
       if (info.locked) return toast(`Em đã hết lượt nộp bài tập này (${info.used}/${info.max} lượt)! Hãy liên hệ Thầy Sơn nếu cần nộp bổ sung.`, "error");
       const ex = info.sub;
@@ -1644,7 +1720,7 @@
           <div class="flex flex-wrap gap-2 mb-2"><button type="button" onclick="openCam(addHwI)" class="btn-3d px-3 py-1.5 rounded-xl bg-sky-500 text-white font-black text-xs">📸 Chụp</button><label class="btn-3d px-3 py-1.5 rounded-xl bg-violet-500 text-white font-black text-xs cursor-pointer">🖼️ Chọn ảnh<input type="file" accept="image/*" multiple class="hidden" onchange="hHwF(this.files)" /></label><button type="button" onclick="btnPasteStuHw()" class="btn-3d px-3 py-1.5 rounded-xl bg-indigo-500 text-white font-black text-xs">📋 Dán ảnh</button><button type="button" onclick="openQr(a=>{S.hwBuf.push(...a);renHwB();})" class="btn-3d px-3 py-1.5 rounded-xl bg-emerald-500 text-white font-black text-xs">📱 Gửi từ ĐT</button></div>
           <div id="hw-il" class="flex flex-wrap gap-2 p-2.5 rounded-xl bg-slate-50 border-2 border-dashed min-h-[70px]"></div></div>
         <button onclick="subHw('${hwId}')" class="btn-3d w-full py-2.5 rounded-2xl bg-emerald-500 text-white font-black">🚀 Nộp bài</button></div>`, "max-w-3xl");
-      updMathPv("hw-st-t","hw-st-p"); renHwB();
+      updMathPv("hw-st-t","hw-st-p"); renHwB(); startHwLive(hw);
       $("app-modal-body").onpaste = async ev => {
         const imgs = getClipImgs(ev); if (!imgs.length) return;
         ev.preventDefault();
@@ -1666,25 +1742,27 @@
     function renHwB() { const b=$("hw-il"); if(b) b.innerHTML = S.hwBuf.length ? S.hwBuf.map((s,i)=>`<div class="relative"><img src="${s}" class="w-20 h-20 object-cover rounded-xl border" /><button onclick="remHwB(${i})" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-500 text-white text-[10px]">✕</button></div>`).join("") : `<div class="text-xs text-slate-400 m-auto">Chưa có ảnh (có thể nhấn Ctrl+V hoặc nút 📋 Dán ảnh)</div>`; }
     window.subHw = async hwId => {
       const hw = S.homeworks.find(h=>h.id===hwId); if (!hw) return;
+      if (schedState(hw)==="closed") return toast("Bài tập vừa bị khóa, không nộp được nữa.","error");
       const info = getHwLimitInfo(hw);
       if (info.locked) return toast(`Em đã hết lượt nộp bài tập này (${info.used}/${info.max})!`, "error");
       const t = $("hw-st-t").value.trim(); if (!t && !S.hwBuf.length) return toast("Gõ trả lời hoặc thêm ít nhất 1 ảnh!","warn");
       const ex = info.sub;
       const nextAttempt = info.used + 1;
-      await dbSave("hwSubs", ex?.id||uid("hws"), { hwId, gradeId:S.student.gradeId, studentId:S.student.id||"", studentUsername:S.student.username||"", studentName:S.student.name, mascot:S.student.mascot, textAnswer:t, images:[...S.hwBuf], editedImages:ex?.editedImages||{}, score:ex?.score??null, feedback:ex?.feedback||"", sticker:ex?.sticker||"", attemptCount:nextAttempt, createdAt:Date.now() });
+      await dbSave("hwSubs", ex?.id||uid("hws"), { hwId, gradeId:S.student.gradeId, studentId:S.student.id||"", studentUsername:S.student.username||"", studentName:S.student.name, mascot:S.student.mascot, textAnswer:t, images:[...S.hwBuf], editedImages:ex?.editedImages||{}, score:ex?.score??null, feedback:ex?.feedback||"", sticker:ex?.sticker||"", attemptCount:nextAttempt, startedAt:S.hwOpenAt||null, createdAt:Date.now() });
       closeModal(); if(typeof confetti==="function") confetti({particleCount:60,spread:60}); toast(info.max>0 ? `Nộp bài thành công (lượt ${nextAttempt}/${info.max})!` : "Nộp bài thành công!","success");
     };
 
     const fmtC = s => `${String(Math.floor(Math.max(0,s)/60)).padStart(2,"0")}:${String(Math.max(0,s)%60).padStart(2,"0")}`;
     window.startEx = async id => {
       const ex = S.exams.find(e=>e.id===id); if (!ex) return;
+      { const _s = schedState(ex); if (_s==="upcoming") return toast(`Cuộc thi chưa mở. Mở lúc ${fmtT(ex.openAt)}.`,"warn"); if (_s==="closed") return toast("Cuộc thi đã khóa, em không thể vào thi.","error"); }
       const info = getExLimitInfo(ex);
       if (info.locked) return toast(`Em đã dùng hết ${info.used}/${info.max} lượt thi của đề này! Liên hệ Thầy Sơn nếu cần cấp thêm lượt.`, "error");
       if (info.max > 0) {
         const ok = await confirmBox("Bắt đầu làm bài kiểm tra?", `Cuộc thi "${ex.title}" giới hạn ${info.max} lượt thi. Đây là lượt thứ ${info.used + 1}/${info.max} của em (thời gian ${ex.duration} phút). Em đã sẵn sàng chưa?`, "⚡");
         if (!ok) return;
       }
-      S.ex=ex; S.exAns={}; S.exImgs={}; S.exViols=[]; S.exAway=null; S.exLastWarn=0; S.exGrace=false; S.exSubmitting=false; S.exLeft=(+ex.duration||15)*60; S.exStartAt=Date.now(); S.view="exam_taking";
+      S.ex=ex; S.exAns={}; S.exImgs={}; S.exViols=[]; S.exAway=null; S.exLastWarn=0; S.exGrace=false; S.exSubmitting=false; S.exLeft=Math.min((+ex.duration||15)*60, ex.closeAt?Math.max(30,Math.floor((ex.closeAt-Date.now())/1000)):1e9); S.exStartAt=Date.now(); S.view="exam_taking";
       document.documentElement.requestFullscreen?.().catch(()=>{});
       document.addEventListener("visibilitychange", visH); window.addEventListener("blur", blurH); window.addEventListener("focus", retH);
       clearInterval(S.exTimer);
@@ -1692,12 +1770,13 @@
         S.exLeft--; const c=$("ex-clk"); if(c) c.textContent="⏱ "+fmtC(S.exLeft);
         if(S.exLeft<=0){ clearInterval(S.exTimer); if((S.ex?.questions||[]).some(q=>q.type==="essay")&&S.ex.graceMinutes>0&&!S.exGrace) startGrace(); else endEx("Hết giờ"); }
       }, 1000);
+      startExLive();
       render();
     };
     const onLv = r => {
       if(S.view!=="exam_taking"||S.exGrace||!S.ex) return;
       const now=Date.now(); if(now-S.exLastWarn<1500) return; S.exLastWarn=now; S.exAway=now;
-      S.exViols.push({time:fmtT(now),reason:r,durationSec:0});
+      S.exViols.push({time:fmtT(now),reason:r,durationSec:0}); exLiveBeat();
       const mx=+S.ex.maxViolations||3, c=S.exViols.length, vb=$("ex-vb"); if(vb) vb.textContent=`⚠️ Vi phạm: ${c}/${mx}`;
       if(c>=mx){ toast("Quá số lần rời màn hình! Tự nộp bài.","error"); endEx(`Vi phạm ${c}/${mx}`); } else toast(`Cảnh báo rời màn hình lần ${c}/${mx}!`,"warn");
     };
@@ -1739,6 +1818,7 @@
       clearInterval(S.exTimer); clearInterval(S.exGraceInt); stopAC();
       if (document.fullscreenElement) document.exitFullscreen?.().catch(()=>{});
       const ex = S.exams.find(e=>e.id===S.ex?.id) || S.ex;
+      clearInterval(S.exLiveTimer); liveEnd("exam",ex);
       const info = getExLimitInfo(ex);
       const answersByIdx = {};
       (ex.questions||[]).forEach((q, i) => { if (S.exAns[q.id] !== undefined) answersByIdx[String(i)] = S.exAns[q.id]; });
@@ -1785,10 +1865,11 @@
           const bm = Number(hw.maxAttempts) || 0;
           return `<div class="card p-4"><div class="flex flex-wrap justify-between items-start gap-2 mb-2">
             <div><span class="px-2 py-0.5 rounded bg-fuchsia-100 text-fuchsia-800 font-black text-xs">${esc(g?.name||"")}</span> <span class="px-2 py-0.5 rounded bg-sky-50 text-sky-800 font-black text-xs">🔁 ${bm>0?`Tối đa ${bm} lần`:"Không giới hạn"}</span> <span class="text-xs font-bold text-slate-400">${(hw.attachments||[]).length?`🖼️ ${hw.attachments.length} ảnh đề`:""}</span><h3 class="font-black text-base mt-1">${esc(hw.title)}</h3></div>
-            <div class="flex gap-1.5"><button onclick="openHwForm('${hw.id}')" class="px-2.5 py-1 rounded-xl bg-violet-50 text-violet-700 font-black text-xs">✏️ Sửa & Barem</button><button onclick="delHw('${hw.id}')" class="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 font-black text-xs">🗑️</button></div></div>
-            ${subs.length?`<div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead class="text-xs text-slate-500 border-b"><tr><th class="py-1.5">Học sinh</th><th>Nộp</th><th>Lượt</th><th>Điểm</th><th class="text-right">Thao tác</th></tr></thead><tbody class="divide-y">${subs.map(s=>{
+            <div class="flex gap-1.5">${schedBtn("homeworks",hw)}<button onclick="openHwForm('${hw.id}')" class="px-2.5 py-1 rounded-xl bg-violet-50 text-violet-700 font-black text-xs">✏️ Sửa & Barem</button><button onclick="delHw('${hw.id}')" class="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 font-black text-xs">🗑️</button></div></div>
+            <div class="flex flex-wrap items-center gap-2 mb-2">${schedBadge(hw,true)}</div><div data-live="hw:${hw.id}"></div>
+            ${subs.length?`<div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead class="text-xs text-slate-500 border-b"><tr><th class="py-1.5">Học sinh</th><th>Nộp</th><th>Lượt</th><th>Vào làm</th><th>Nộp lúc</th><th>Điểm</th><th class="text-right">Thao tác</th></tr></thead><tbody class="divide-y">${subs.map(s=>{
               const sk = getSubStuKey(s), used = Math.max(1, Number(s.attemptCount)||1), exA = Number(hw.extraAttempts?.[sk])||0, effMax = bm>0 ? bm+exA : 0;
-              return `<tr><td class="py-2 font-extrabold">${esc(s.mascot||"")} ${esc(s.studentName)}</td><td class="text-xs">${s.textAnswer?"✍️ ":""}${(s.images||[]).length?`🖼️${s.images.length}`:""}</td><td class="text-xs font-bold ${effMax&&used>=effMax?"text-rose-600":"text-slate-600"}">${effMax?`${used}/${effMax}`:`${used} lần`}</td><td>${s.score!=null?`<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-xs">${s.score}đ</span>`:`<span class="text-xs text-amber-600 font-bold">Chờ</span>`}</td><td class="text-right space-x-1 whitespace-nowrap">${bm>0?`<button onclick="grantHwAttempt('${hw.id}','${s.id}')" class="px-2 py-1 rounded-lg bg-sky-100 text-sky-800 font-black text-xs" title="Cấp thêm 1 lượt nộp cho học sinh này">➕ +1 lượt</button>`:""}<button onclick="openGrade('${s.id}',false)" class="px-2.5 py-1 rounded-lg bg-violet-600 text-white font-black text-xs">✏️ Chấm</button><button onclick="exportPDF('${s.id}',false)" class="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-xs">📄 PDF</button><button onclick="delHwSub('${s.id}')" class="px-2 py-1 rounded-lg bg-slate-100 text-rose-600 font-black text-xs" title="Xóa bài nộp">🗑️</button></td></tr>`;
+              return `<tr><td class="py-2 font-extrabold">${esc(s.mascot||"")} ${esc(s.studentName)}</td><td class="text-xs">${s.textAnswer?"✍️ ":""}${(s.images||[]).length?`🖼️${s.images.length}`:""}</td><td class="text-xs font-bold ${effMax&&used>=effMax?"text-rose-600":"text-slate-600"}">${effMax?`${used}/${effMax}`:`${used} lần`}</td><td class="text-xs font-bold text-slate-600 whitespace-nowrap">${fmtTS(s.startedAt)||"—"}</td><td class="text-xs font-bold text-slate-600 whitespace-nowrap">${fmtTS(s.createdAt)}${subDur({startedAt:s.startedAt,createdAt:s.createdAt})?`<div class="text-[10px] text-slate-400">⏳ ${subDur({startedAt:s.startedAt,createdAt:s.createdAt})}</div>`:""}</td><td>${s.score!=null?`<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-xs">${s.score}đ</span>`:`<span class="text-xs text-amber-600 font-bold">Chờ</span>`}</td><td class="text-right space-x-1 whitespace-nowrap">${bm>0?`<button onclick="grantHwAttempt('${hw.id}','${s.id}')" class="px-2 py-1 rounded-lg bg-sky-100 text-sky-800 font-black text-xs" title="Cấp thêm 1 lượt nộp cho học sinh này">➕ +1 lượt</button>`:""}<button onclick="openGrade('${s.id}',false)" class="px-2.5 py-1 rounded-lg bg-violet-600 text-white font-black text-xs">✏️ Chấm</button><button onclick="exportPDF('${s.id}',false)" class="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-xs">📄 PDF</button><button onclick="delHwSub('${s.id}')" class="px-2 py-1 rounded-lg bg-slate-100 text-rose-600 font-black text-xs" title="Xóa bài nộp">🗑️</button></td></tr>`;
             }).join("")}</tbody></table></div>`:`<div class="text-xs text-slate-400 italic">Chưa có bài nộp.</div>`}</div>`;
         }).join("") : `<div class="card p-8 text-center font-bold text-slate-500">Chưa có bài tập nào.</div>`}</div>`;
     }
@@ -1804,6 +1885,7 @@
           <div><label class="block text-xs font-black mb-1">Hạn nộp</label><input id="hw-due" value="${esc(hw?.due||"")}" placeholder="VD: 20h Thứ 6" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
           <div><label class="block text-xs font-black mb-1" title="Nhập 0 để không giới hạn số lần nộp">Số lần nộp (0=KGH)</label><input id="hw-ma" type="number" min="0" value="${hw?(hw.maxAttempts??0):1}" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
         </div>
+        ${schedForm("hw",hw)}
         <div id="hw-ai-st" class="hidden"></div>
         <div tabindex="0" class="p-3 rounded-2xl bg-violet-50 border-2 border-violet-200 focus:border-violet-500 outline-none space-y-2">
           <div class="flex flex-wrap items-center gap-1.5">
@@ -1884,7 +1966,8 @@
     window.saveHw = async e => {
       e.preventDefault(); const id = S.editHwId || uid("hw"), old = S.homeworks.find(x=>x.id===id);
       const maxAttempts = Math.max(0, parseInt($("hw-ma").value, 10) || 0);
-      await dbSave("homeworks", id, { gradeId:$("hw-g").value, title:$("hw-t").value.trim(), due:$("hw-due").value.trim(), maxAttempts, extraAttempts:old?.extraAttempts||{}, desc:$("hw-d").value.trim(), answerKey:$("hw-k").value.trim(), attachments:[...S.hwFormImgs], showAnswers:$("hw-sh").checked, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() });
+      { const _o=toTs($("hw-open").value), _c=toTs($("hw-close").value); if (_o&&_c&&_c<=_o) return toast("Giờ khóa phải sau giờ mở!","warn"); }
+      await dbSave("homeworks", id, { gradeId:$("hw-g").value, title:$("hw-t").value.trim(), due:$("hw-due").value.trim(), openAt:toTs($("hw-open").value), closeAt:toTs($("hw-close").value), maxAttempts, extraAttempts:old?.extraAttempts||{}, desc:$("hw-d").value.trim(), answerKey:$("hw-k").value.trim(), attachments:[...S.hwFormImgs], showAnswers:$("hw-sh").checked, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() });
       closeModal(); toast("Đã lưu bài tập!","success");
     };
     window.delHw = async id => { if(!(await confirmBox("Xóa bài tập?","Xóa cả các bài nộp?","🗑️"))) return; for(const s of S.hwSubs.filter(x=>x.hwId===id)) await dbDel("hwSubs",s.id); await dbDel("homeworks",id); };
@@ -1915,12 +1998,14 @@
           return `<div class="card p-4"><div class="flex flex-wrap justify-between items-start gap-2 mb-2">
             <div><span class="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-black text-xs">${esc(g?.name||"")}</span> <span class="px-2 py-0.5 rounded bg-violet-100 text-violet-800 font-black text-xs">🔁 ${bm>0?`Tối đa ${bm} lần`:"Không giới hạn"}</span><h3 class="font-black text-base mt-1">${esc(ex.title)}</h3><div class="text-xs font-bold text-slate-500">📋 ${(ex.questions||[]).length} câu • ⏱ ${ex.duration}p • 🛡️ Max ${ex.maxViolations||3} lần thoát</div></div>
             <div class="flex flex-wrap gap-1.5">
+              ${schedBtn("exams",ex)}
               <button onclick="openExB('${ex.id}')" class="px-2.5 py-1 rounded-xl bg-violet-50 text-violet-700 font-black text-xs">✏️ Sửa & Barem</button>
               ${subs.length?`<button onclick="regradeExam('${ex.id}')" class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900 font-black text-xs">🔄 Chấm lại</button>`:""}
               ${subs.length?`<button onclick="openExStats('${ex.id}')" class="px-2.5 py-1 rounded-xl bg-sky-50 text-sky-700 font-black text-xs">📈 Thống kê câu sai</button>`:""}
               <button onclick="expXlsx('${ex.id}')" class="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 font-black text-xs">📊 Excel</button>
               <button onclick="delEx('${ex.id}')" class="px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 font-black text-xs">🗑️</button>
             </div></div>
+            <div class="flex flex-wrap items-center gap-2 mb-2">${schedBadge(ex,true)}</div><div data-live="exam:${ex.id}"></div>
             ${subs.length?`<div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead class="text-xs text-slate-500 border-b"><tr><th class="py-1.5">Học sinh</th><th>Lần</th><th>Vào thi</th><th>Nộp bài</th><th>Tự chấm</th><th>Tổng</th><th>Vi phạm</th><th class="text-right">Thao tác</th></tr></thead><tbody class="divide-y">${subs.map(s=>{
               const sk = getSubStuKey(s), used = subs.filter(x=>getSubStuKey(x)===sk).length, exA = Number(ex.extraAttempts?.[sk])||0, effMax = bm>0 ? bm+exA : 0;
               const rs = s.submitReason || "", rsWarn = /vi phạm|hết giờ/i.test(rs);
@@ -1984,6 +2069,7 @@
             <div><label class="block text-xs font-black mb-1" title="Nhập 0 nếu không giới hạn số lần thi">Lượt (0=KGH)</label><input id="eb-ma" type="number" min="0" value="${ex?(ex.maxAttempts??0):1}" class="w-full px-2 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm" /></div>
           </div>
         </div>
+        ${schedForm("eb",ex)}
         <div class="flex flex-wrap gap-4">
           <label class="inline-flex items-center gap-2 text-xs font-black text-violet-900 cursor-pointer"><input id="eb-sa" type="checkbox" ${ex?.showAnswers!==false?"checked":""} class="accent-violet-600" /> Cho học sinh xem lại đáp án & lời giải sau khi nộp</label>
           ${subCnt ? `<label class="inline-flex items-center gap-2 text-xs font-black text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 cursor-pointer"><input id="eb-rg" type="checkbox" checked class="accent-emerald-600" /> Tự chấm lại điểm cho ${subCnt} bài đã nộp khi lưu</label>` : ""}
@@ -2190,7 +2276,8 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
         });
       }
       const maxAttempts = Math.max(0, parseInt($("eb-ma").value, 10) || 0);
-      const examObj = { id, title, gradeId:$("eb-g").value, duration:+$("eb-d").value||45, maxViolations:+$("eb-v").value||3, maxAttempts, extraAttempts:old?.extraAttempts||{}, showAnswers:$("eb-sa").checked, graceMinutes:old?.graceMinutes??5, questions:finalQs, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() };
+      { const _o=toTs($("eb-open").value), _c=toTs($("eb-close").value); if (_o&&_c&&_c<=_o) return toast("Giờ khóa phải sau giờ mở!","warn"); }
+      const examObj = { id, title, gradeId:$("eb-g").value, duration:+$("eb-d").value||45, maxViolations:+$("eb-v").value||3, maxAttempts, extraAttempts:old?.extraAttempts||{}, openAt:toTs($("eb-open").value), closeAt:toTs($("eb-close").value), showAnswers:$("eb-sa").checked, graceMinutes:old?.graceMinutes??5, questions:finalQs, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() };
       await dbSave("exams", id, examObj); S.tExGrade = examObj.gradeId;
       let cnt = 0; if ($("eb-rg")?.checked) cnt = await regradeExamSubs(examObj, false);
       closeModal(); toast(cnt ? `Đã lưu đề & chấm lại điểm cho ${cnt} bài đã nộp!` : "Đã lưu & cập nhật đề thi trực tiếp!", "success");
