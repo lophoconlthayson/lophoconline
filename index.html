@@ -6,7 +6,7 @@
   <title>Lớp học Thầy Sơn — Học Tập & Đấu Trường THCS</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
@@ -18,112 +18,46 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   <style>
-    :root{
-      --ink:#1e1b4b; --paper:#fffdf5; --grid:#dbeafe; --sun:#ffc933; --sky:#38bdf8;
-      --coral:#ff6b6b; --mint:#34d399; --grape:#7c3aed; --pink:#f472b6;
-    }
-    *{font-family:'Nunito',sans-serif}
-    h1,h2,h3,.font-display{font-family:'Baloo 2','Nunito',sans-serif;letter-spacing:.2px}
-    html{font-size:16px}
-    body{
-      min-height:100vh;color:var(--ink);
-      background-color:var(--paper);
-      background-image:
-        linear-gradient(var(--grid) 1px,transparent 1px),
-        linear-gradient(90deg,var(--grid) 1px,transparent 1px);
-      background-size:28px 28px;
-    }
-    body::before{ /* lề vở màu đỏ */
-      content:"";position:fixed;top:0;bottom:0;left:clamp(12px,4vw,56px);width:2px;
-      background:rgba(255,107,107,.45);pointer-events:none;z-index:0;
-    }
-    #app-root,header{position:relative;z-index:1}
-
-    /* ---------- Thẻ & nút kiểu miếng dán ---------- */
-    .card{
-      background:#fff;border:3px solid var(--ink);border-radius:1.25rem;
-      box-shadow:5px 5px 0 var(--ink);
-      transition:transform .18s ease, box-shadow .18s ease;
-    }
-    .card.cursor-pointer:hover{transform:translate(-2px,-3px) rotate(-.6deg);box-shadow:8px 9px 0 var(--ink)}
-    .btn-3d{
-      border:2.5px solid var(--ink);box-shadow:0 4px 0 var(--ink);
-      transition:transform .12s, box-shadow .12s, filter .12s;
-      min-height:40px;font-weight:900;
-    }
-    .btn-3d:hover{filter:brightness(1.06);transform:translateY(-1px);box-shadow:0 5px 0 var(--ink)}
-    .btn-3d:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
-    button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,a:focus-visible{
-      outline:3px solid var(--sun);outline-offset:2px}
-    input,textarea,select{font-size:16px!important;min-height:44px;background:#fff}
-    input:focus,textarea:focus,select:focus{border-color:var(--grape)!important;box-shadow:0 0 0 4px rgba(124,58,237,.18)}
-    .m-btn{padding:4px 9px;font-size:13px;font-weight:900;border-radius:10px;background:#fef9c3;border:2px solid var(--ink);color:var(--ink)}
-    .m-btn:hover{background:var(--sun)}
-    #ed-canvas{touch-action:none;cursor:crosshair}
-    .c-scroll::-webkit-scrollbar{width:8px;height:8px}
-    .c-scroll::-webkit-scrollbar-thumb{background:var(--grape);border-radius:99px}
-
-    /* ---------- Header ---------- */
-    header{background:#fff!important;border-bottom:3px solid var(--ink)!important;backdrop-filter:none!important}
-    .logo-badge{animation:logoWobble 5s ease-in-out infinite;transform-origin:50% 80%}
-    @keyframes logoWobble{0%,86%,100%{transform:rotate(0)}90%{transform:rotate(-12deg)}94%{transform:rotate(10deg)}97%{transform:rotate(-5deg)}}
-
-    /* ---------- Tab học sinh (nút bo tròn to, dễ bấm) ---------- */
-    #app-root > .flex.flex-wrap.gap-2.mb-4 > button{min-height:46px;border:2.5px solid var(--ink)!important;font-size:15px!important}
-    #app-root > .flex.flex-wrap.gap-2.mb-4 > button.bg-violet-600{background:var(--grape)!important;transform:translateY(-2px);box-shadow:0 6px 0 var(--ink)}
-
-    /* ---------- Hiệu ứng nền ---------- */
-    #bg-float{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0}
-    #bg-float span{position:absolute;bottom:-60px;font-weight:900;font-family:'Baloo 2',sans-serif;
-      opacity:.16;color:var(--grape);animation:floatUp linear infinite;will-change:transform}
-    @keyframes floatUp{0%{transform:translateY(0) rotate(0)}100%{transform:translateY(-115vh) rotate(360deg)}}
-
-    /* ---------- Trang chủ ---------- */
-    .hero{position:relative;display:grid;gap:1.5rem;align-items:center;grid-template-columns:1fr;
-      padding:1.75rem 1.25rem;margin-bottom:2rem;background:var(--sun);border:3px solid var(--ink);
-      border-radius:2rem;box-shadow:7px 7px 0 var(--ink);overflow:hidden}
-    @media(min-width:768px){.hero{grid-template-columns:1.2fr .8fr;padding:2.5rem 2.5rem}}
-    .hero h2{font-size:clamp(2rem,5vw,3.25rem);line-height:1.05;font-weight:800;color:var(--ink)}
-    .hero p{font-weight:700;color:#422006;max-width:32rem}
-    .hero-stage{position:relative;height:230px}
-    .hero-sun{position:absolute;right:6%;top:4%;width:70px;height:70px;border-radius:50%;background:#fff;border:3px solid var(--ink);
-      animation:pulse 3s ease-in-out infinite}
-    @keyframes pulse{50%{transform:scale(1.12)}}
-    .rocket{position:absolute;left:50%;top:50%;font-size:96px;line-height:1;animation:fly 3.6s ease-in-out infinite;filter:drop-shadow(4px 5px 0 rgba(30,27,75,.35))}
-    @keyframes fly{0%,100%{transform:translate(-50%,-50%) rotate(-4deg)}50%{transform:translate(-44%,-64%) rotate(5deg)}}
-    .orbit{position:absolute;font-size:34px;font-weight:900;font-family:'Baloo 2',sans-serif;background:#fff;border:3px solid var(--ink);
-      border-radius:14px;padding:0 10px;box-shadow:3px 3px 0 var(--ink);animation:bob 3s ease-in-out infinite}
-    .orbit:nth-of-type(2){left:2%;top:12%;animation-delay:-.8s;background:#bae6fd}
-    .orbit:nth-of-type(3){left:6%;bottom:6%;animation-delay:-1.6s;background:#fbcfe8}
-    .orbit:nth-of-type(4){right:2%;bottom:10%;animation-delay:-2.2s;background:#bbf7d0}
-    @keyframes bob{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-12px) rotate(4deg)}}
-    .hero-cta{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.25rem}
-    .hero-cta .btn-3d{font-size:1.05rem;padding:.8rem 1.4rem;border-radius:1.1rem}
-    .grade-card:nth-child(4n+1){--c:#c4b5fd}.grade-card:nth-child(4n+2){--c:#7dd3fc}
-    .grade-card:nth-child(4n+3){--c:#86efac}.grade-card:nth-child(4n+4){--c:#fdba74}
-    .grade-card{overflow:hidden}
-    .grade-card .gc-top{background:var(--c);margin:-1.25rem -1.25rem 1rem;padding:1.1rem 1.25rem;border-bottom:3px solid var(--ink);
-      display:flex;align-items:center;justify-content:space-between}
-    .grade-card .gc-ic{font-size:2.6rem;line-height:1;display:inline-block;transition:transform .3s}
-    .grade-card:hover .gc-ic{animation:jump .6s ease}
-    @keyframes jump{30%{transform:translateY(-14px) scale(1.15)}60%{transform:translateY(0) rotate(-10deg)}100%{transform:none}}
-    .pop-in{animation:popIn .55s cubic-bezier(.2,1.4,.4,1) both}
-    @keyframes popIn{from{opacity:0;transform:scale(.85) translateY(14px)}to{opacity:1;transform:none}}
-
-    /* ---------- Toast & modal ---------- */
-    #toast-box > *{border:3px solid var(--ink)!important;box-shadow:4px 4px 0 var(--ink)!important;border-radius:1rem!important;font-weight:800}
-    #app-modal-box,#cf-modal > div{border:3px solid var(--ink)!important;box-shadow:8px 8px 0 var(--ink)!important}
-    #app-modal:not(.hidden) #app-modal-box,#cf-modal:not(.hidden) > div{animation:popIn .35s cubic-bezier(.2,1.4,.4,1)}
-
-    @media(max-width:640px){
-      .card{box-shadow:4px 4px 0 var(--ink)} body::before{display:none}
-      .hero-stage{height:170px}.rocket{font-size:72px}
-    }
-    @media(prefers-reduced-motion:reduce){
-      *,*::before,*::after{animation:none!important;transition:none!important}
-      #bg-float{display:none}
-    }
-  </style>
+:root{--ink:#3b3457;--soft:#6b6488;--line:#e7e0f5;--bg:#faf8ff;--lav:#6f5db8;--lav2:#ece7fc;--pink:#fde3ee;--mint:#d9f4e7;--sky:#def0fd;--butter:#fff1c9;--sh:0 6px 20px rgba(111,93,184,.10)}
+*{font-family:'Be Vietnam Pro',sans-serif}
+h1,h2,h3{font-family:'Baloo 2','Be Vietnam Pro',sans-serif}
+body{min-height:100vh;color:var(--ink);background:var(--bg)}
+#app-root,header{position:relative;z-index:1}
+header{background:rgba(255,255,255,.94)!important;border-bottom:1px solid var(--line)!important}
+#bg-float{display:none}
+.card{background:#fff;border:1px solid var(--line);border-radius:1.25rem;box-shadow:var(--sh)}
+.card.cursor-pointer{transition:transform .15s,border-color .15s}
+.card.cursor-pointer:hover{transform:translateY(-3px);border-color:#bdb0ea}
+.btn-3d{min-height:42px;font-weight:700;border:1px solid rgba(59,52,87,.12);transition:filter .12s,transform .12s}
+.btn-3d:hover{filter:brightness(.96)}.btn-3d:active{transform:scale(.97)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #9d8ce0;outline-offset:2px}
+input,textarea,select{font-size:16px!important;min-height:44px;background:#fff}
+input[type=radio],input[type=checkbox]{min-height:0;width:18px;height:18px;accent-color:var(--lav);flex:none}
+input:focus,textarea:focus,select:focus{border-color:var(--lav)!important;box-shadow:0 0 0 3px var(--lav2)}
+/* bảng màu pastel cho các lớp Tailwind có sẵn */
+.bg-violet-600,.bg-violet-500,.bg-violet-900{background:var(--lav)!important;color:#fff!important}
+.bg-fuchsia-600,.bg-gradient-to-r.from-fuchsia-500{background:#f9c6dc!important;color:var(--ink)!important}
+.bg-emerald-500{background:#b7e9d1!important;color:#14503a!important}
+.bg-sky-500{background:#c4e4fb!important;color:#134b70!important}
+.bg-rose-500{background:#fac9d1!important;color:#83223a!important}
+.m-btn{padding:4px 9px;font-size:13px;font-weight:700;border-radius:10px;background:var(--butter);border:1px solid #eeda99}
+#app-root>.flex.flex-wrap.gap-2.mb-4>button{min-height:46px;border-radius:999px}
+#ed-canvas{touch-action:none;cursor:crosshair}
+.c-scroll::-webkit-scrollbar{width:8px;height:8px}.c-scroll::-webkit-scrollbar-thumb{background:#cfc5f0;border-radius:99px}
+.hero{display:grid;gap:1rem;align-items:center;padding:1.75rem 1.5rem;margin-bottom:2rem;border-radius:2rem;background:linear-gradient(120deg,var(--lav2),var(--pink))}
+@media(min-width:768px){.hero{grid-template-columns:1.4fr .6fr;padding:2.5rem}}
+.hero h2{font-size:clamp(1.9rem,4.5vw,2.8rem);line-height:1.15;font-weight:800}
+.hero p{color:var(--soft);max-width:32rem}
+.hero-cta{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.25rem}.hero-cta .btn-3d{padding:.75rem 1.5rem;border-radius:999px}
+.mascot{display:none;justify-self:center;font-size:110px;line-height:1;background:#fff;border-radius:50%;padding:2rem;box-shadow:var(--sh)}
+@media(min-width:768px){.mascot{display:block}}
+.grade-card:nth-child(4n+1){--c:var(--lav2)}.grade-card:nth-child(4n+2){--c:var(--sky)}.grade-card:nth-child(4n+3){--c:var(--mint)}.grade-card:nth-child(4n+4){--c:var(--butter)}
+.grade-card{overflow:hidden}
+.gc-top{background:var(--c);margin:-1.25rem -1.25rem 1rem;padding:1rem 1.25rem;display:flex;align-items:center;justify-content:space-between}
+.gc-ic{font-size:2.5rem}
+#toast-box>*{border-radius:1rem!important;box-shadow:var(--sh)!important}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
 </head>
 <body class="text-slate-800">
   <div id="bg-float" aria-hidden="true"></div>
@@ -158,9 +92,9 @@
   <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b-2 border-purple-100">
     <div class="max-w-6xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-3 cursor-pointer" onclick="goHome()">
-        <div class="logo-badge w-11 h-11 rounded-2xl bg-[#ffc933] border-[3px] border-[#1e1b4b] flex items-center justify-center text-2xl shadow-[2px_2px_0_#1e1b4b]">🎓</div>
+        <div class="logo-badge w-11 h-11 rounded-2xl bg-[#fde3ee] flex items-center justify-center text-2xl">🎓</div>
         <div>
-          <h1 class="text-xl font-extrabold text-[#1e1b4b] leading-tight">Lớp học Thầy Sơn</h1>
+          <h1 class="text-xl font-extrabold text-[#3b3457] leading-tight">Lớp học Thầy Sơn</h1>
           <div class="flex flex-wrap items-center gap-1.5 text-xs font-bold">
             <span id="cloud-st" class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Đang kết nối...</span>
             <span id="cld-bdg" class="hidden px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">☁️ Cloudinary</span>
@@ -241,6 +175,9 @@
       }
     };
     let _sig="";
+    let _revLock=null;
+    setInterval(()=>{ const sub=S.reviewSubId&&S.examSubs.find(x=>x.id===S.reviewSubId), ex=sub&&S.exams.find(e=>e.id===sub.examId), st=ex?sub.id+schedState(ex):null;
+      if(_revLock&&st&&_revLock!==st&&_revLock.startsWith(sub.id)&&!$("app-modal").classList.contains("hidden")) openExReview(sub.id); _revLock=st; },5000);
     setInterval(()=>{ if(S.view==="exam_taking"||(S.view!=="student"&&S.view!=="teacher")) return; if(!$("app-modal").classList.contains("hidden")) return;
       const sig=[...S.exams,...S.homeworks].map(x=>x.id+schedState(x)).join("|"); if(_sig&&sig!==_sig) render(); _sig=sig; },15000);
 
@@ -251,7 +188,7 @@
       try { await setDoc(doc(S.db,COLS.live,liveKey(kind,item.id)),{kind,itemId:item.id,title:item.title||"",gradeId:S.student.gradeId,studentId:S.student.id||"",studentName:S.student.name,mascot:S.student.mascot||"",lastBeat:Date.now(),...extra},{merge:true}); } catch(e){ console.warn("live",e); }
     }
     async function liveEnd(kind,item) { if(!S.cloud||!S.db||!S.student||!item) return; try { await deleteDoc(doc(S.db,COLS.live,liveKey(kind,item.id))); } catch(e){} }
-    function exLiveBeat() { const ex=S.ex; if(!ex) return; livePing("exam",ex,{startedAt:S.exStartAt||Date.now(),total:(ex.questions||[]).length,answered:(ex.questions||[]).filter(q=>!isAnsBlank(q,S.exAns[q.id])).length,viols:(S.exViols||[]).length}); }
+    function exLiveBeat() { const ex=S.ex; if(!ex) return; livePing("exam",ex,{startedAt:S.exStartAt||Date.now(),total:(ex.questions||[]).length,answered:(ex.questions||[]).filter(q=>!isAnsBlank(q,S.exAns[q.id])).length,viols:(S.exViols||[]).length,lastPick:(S.exLog||[]).slice(-1)[0]||null}); }
     function startExLive() { clearInterval(S.exLiveTimer); exLiveBeat(); S.exLiveTimer=setInterval(exLiveBeat,15000); }
     function startHwLive(hw) { stopHwLive(); S.hwLive=hw; S.hwOpenAt=Date.now(); const beat=()=>livePing("hw",hw,{startedAt:S.hwOpenAt,chars:($("hw-st-t")?.value||"").length,imgs:(S.hwBuf||[]).length}); beat(); S.hwLiveTimer=setInterval(beat,15000); }
     function stopHwLive() { clearInterval(S.hwLiveTimer); if(S.hwLive){ liveEnd("hw",S.hwLive); S.hwLive=null; } }
@@ -270,7 +207,7 @@
         const on=rows.filter(r=>now-r.lastBeat<45000).length;
         el.innerHTML=`<div class="mb-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-xs font-black text-emerald-800 mb-1.5"><span class="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse mr-1"></span>Đang ${kind==="exam"?"thi":"làm bài"} trực tiếp: ${on} em${rows.length>on?` • ${rows.length-on} em mất kết nối`:""}</div><div class="flex flex-wrap gap-1.5">${rows.map(r=>{
           const ok=now-r.lastBeat<45000, mins=Math.max(0,Math.floor((now-(r.startedAt||now))/60000));
-          const det = kind==="exam" ? `${r.answered??0}/${r.total??"?"} câu • ⏱ ${mins}p${r.viols?` • ⚠️ ${r.viols} lần thoát`:""}` : `✍️ ${r.chars||0} ký tự • 🖼️ ${r.imgs||0} ảnh • ⏱ ${mins}p`;
+          const det = kind==="exam" ? `${r.answered??0}/${r.total??"?"} câu • ⏱ ${mins}p${r.viols?` • ⚠️ ${r.viols} lần thoát`:""}${r.lastPick?` • Câu ${r.lastPick.i+1}: ${esc(r.lastPick.v)} lúc ${fmtClk(r.lastPick.t)}`:""}` : `✍️ ${r.chars||0} ký tự • 🖼️ ${r.imgs||0} ảnh • ⏱ ${mins}p`;
           return `<span class="px-2.5 py-1 rounded-xl text-[11px] font-black border ${ok?"bg-white border-emerald-300 text-emerald-900":"bg-amber-50 border-amber-300 text-amber-800"}">${ok?"🟢":"🟠"} ${esc(r.mascot||"")} ${esc(r.studentName||"")} — ${det}${ok?"":" (mất kết nối)"}</span>`;
         }).join("")}</div></div>`;
       });
@@ -1328,11 +1265,39 @@
     }
     window.regradeExam = async id => { const ex = S.exams.find(e=>e.id===id); if(ex && !(await regradeExamSubs(ex,true))) toast("Chưa có bài nộp nào.","info"); };
 
+    // ===== Chế độ xem đáp án: "submit" (sau khi nộp) | "closed" (chỉ sau khi khóa) | "never" =====
+    const ansMode = ex => ex?.answerMode || (ex?.showAnswers === false ? "never" : "submit");
+    const keyVisible = ex => S.view === "teacher" || ansMode(ex) === "submit" || (ansMode(ex) === "closed" && schedState(ex) === "closed");
+    // ===== Nhật ký chọn đáp án =====
+    const fmtClk = ts => new Date(ts).toLocaleTimeString("vi-VN",{hour12:false});
+    const fmtAt = (t, start) => { if(!start) return fmtClk(t); const d=Math.max(0,Math.round((t-start)/1000)); return `${fmtClk(t)} (phút ${fmtC(d)})`; };
+    let _pingT = null;
+    window.logAns = (qid, v) => {
+      if (!S.ex) return;
+      const i = (S.ex.questions||[]).findIndex(q=>q.id===qid), q = S.ex.questions[i]; if (!q) return;
+      const log = S.exLog || (S.exLog = []), last = log[log.length-1], now = Date.now();
+      const typing = q.type==="short" || q.type==="essay";
+      const val = String(v).slice(0, 40);
+      if (!typing && last && last.q===qid && last.v===val) return;
+      if (typing && last && last.q===qid && now-last.t < 5000) { last.v = val; last.t = now; }
+      else if (log.length < 1500) log.push({ q:qid, i, v:val, t:now });
+      clearTimeout(_pingT); _pingT = setTimeout(()=>{ if(S.view==="exam_taking") exLiveBeat(); }, 1000);
+    };
+    const logLine = (sub, q) => {
+      const h = (sub.answerLog||[]).filter(e=>e.q===q.id); if (!h.length) return "";
+      const last = h[h.length-1];
+      return `<details class="text-[11px] font-bold text-slate-500"><summary class="cursor-pointer">🕐 Chọn lần cuối lúc ${fmtAt(last.t, sub.startedAt)}${h.length>1?` • ${h.length} lần thao tác`:""}</summary><div class="mt-1 space-y-0.5">${h.map(e=>`<div>${fmtAt(e.t, sub.startedAt)}: ${esc(e.v||"(xóa trống)")}</div>`).join("")}</div></details>`;
+    };
+    window.viewAnsLog = id => {
+      const sub = S.examSubs.find(x=>x.id===id), log = sub?.answerLog || [];
+      openModal(`🕐 Nhật ký chọn đáp án — ${esc(sub?.studentName)}`, log.length ? `<table class="w-full text-sm text-left"><thead class="text-xs text-slate-500 border-b"><tr><th class="py-1">Thời điểm</th><th>Câu</th><th>Chọn / nhập</th><th>Cách thao tác trước</th></tr></thead><tbody class="divide-y">${log.map((e,k)=>{ const prev = k ? log[k-1].t : sub.startedAt; return `<tr><td class="py-1 font-bold whitespace-nowrap">${fmtAt(e.t, sub.startedAt)}</td><td class="font-black">Câu ${e.i+1}</td><td class="break-all">${esc(e.v||"(xóa trống)")}</td><td class="text-xs text-slate-500">${prev?Math.max(0,Math.round((e.t-prev)/1000))+" giây":"—"}</td></tr>`; }).join("")}</tbody></table>` : `<div class="text-center font-bold text-slate-500 p-4">Bài này nộp trước khi có tính năng ghi nhật ký.</div>`, "max-w-2xl");
+    };
+
     window.openExReview = subId => {
       const sub = S.examSubs.find(x=>x.id===subId), ex = S.exams.find(e=>e.id===sub?.examId);
       if (!sub || !ex) return toast("Không tìm thấy dữ liệu bài thi.","warn");
       S.reviewSubId = subId;
-      const showK = ex.showAnswers !== false, allEsImgs = collectEssayImgs(ex, sub);
+      const showK = keyVisible(ex), allEsImgs = collectEssayImgs(ex, sub);
       const qs = ex.questions || [];
       const qIdSet = new Set(qs.map(q => q.id));
       const ansKeys = Object.keys(sub.answers || {});
@@ -1346,31 +1311,31 @@
         const qImgHtml = (q.images||[]).length ? `<div class="flex flex-wrap gap-2 my-1.5">${q.images.map(s=>`<img src="${s}" onclick="zoomImg(this.src)" class="max-h-44 rounded-xl border cursor-zoom-in" />`).join("")}</div>` : "";
         if (q.type==="mc") {
           const ok = !blank && String(a||"").trim().toUpperCase()===String(q.answer||"").trim().toUpperCase();
-          const cardCls = ok ? "border-emerald-200 bg-emerald-50/40" : blank ? "border-amber-200 bg-amber-50/35" : "border-rose-200 bg-rose-50/40";
-          const stHTML = ok ? `<span class="text-emerald-700">✅ Đúng • +${got}đ</span>` : blank ? `<span class="text-amber-700">⚠️ Bỏ trống (chưa chọn) • 0/${p}đ</span>` : `<span class="text-rose-700">❌ Chọn sai • 0/${p}đ</span>`;
+          const cardCls = !showK ? "border-purple-200 bg-white" : ok ? "border-emerald-200 bg-emerald-50/40" : blank ? "border-amber-200 bg-amber-50/35" : "border-rose-200 bg-rose-50/40";
+          const stHTML = !showK ? `<span class="text-slate-500">${blank?"⚠️ Bỏ trống":"Đã chọn"}</span>` : ok ? `<span class="text-emerald-700">✅ Đúng • +${got}đ</span>` : blank ? `<span class="text-amber-700">⚠️ Bỏ trống (chưa chọn) • 0/${p}đ</span>` : `<span class="text-rose-700">❌ Chọn sai • 0/${p}đ</span>`;
           return `<div class="p-3.5 rounded-2xl border-2 ${cardCls} space-y-1.5">
             <div class="flex flex-wrap justify-between gap-2 text-xs font-black"><span class="text-violet-800">Câu ${i+1} • Trắc nghiệm</span>${stHTML}</div>
             <div class="font-bold text-sm whitespace-pre-wrap">${esc(q.text)}</div>${qImgHtml}
             <div class="grid sm:grid-cols-2 gap-1.5 text-xs font-bold">${["A","B","C","D"].map((lt,oi)=>{
               if(!q.options?.[oi]&&oi>=2) return "";
               const isS = !blank && String(a||"").trim().toUpperCase()===lt, isK = showK && String(q.answer||"").trim().toUpperCase()===lt;
-              const optCls = isS && isK ? "bg-emerald-100 border-emerald-500 ring-2 ring-emerald-200" : isK ? "bg-emerald-50 border-emerald-400" : isS ? "bg-rose-100 border-rose-400" : "bg-white";
-              const tag = isS && isK ? "👈 ✅" : isS ? "👈 ❌" : isK ? "✅ (ĐA đúng)" : "";
+              const optCls = isS && !showK ? "bg-violet-100 border-violet-400" : isS && isK ? "bg-emerald-100 border-emerald-500 ring-2 ring-emerald-200" : isK ? "bg-emerald-50 border-emerald-400" : isS ? "bg-rose-100 border-rose-400" : "bg-white";
+              const tag = isS && !showK ? "👈" : isS && isK ? "👈 ✅" : isS ? "👈 ❌" : isK ? "✅ (ĐA đúng)" : "";
               return `<div class="p-2 rounded-xl border ${optCls}"><b>${lt}.</b> ${esc(q.options?.[oi]||"")} ${tag}</div>`;
             }).join("")}</div></div>`;
         }
         if (q.type==="tf") {
           const k=String(q.answer||"ĐĐĐĐ").toUpperCase().replace(/[^ĐS]/g,"").split(""), st=Array.isArray(a)?a:["","","",""];
           return `<div class="p-3.5 rounded-2xl border-2 ${blank?"border-amber-200 bg-amber-50/30":"border-purple-200 bg-white"} space-y-1.5">
-            <div class="flex flex-wrap justify-between gap-2 text-xs font-black"><span class="text-violet-800">Câu ${i+1} • Đúng/Sai</span><span class="${blank?"text-amber-700":"text-sky-700"}">${blank?`⚠️ Bỏ trống • 0/${p}đ`:`${got}/${p}đ`}</span></div>
+            <div class="flex flex-wrap justify-between gap-2 text-xs font-black"><span class="text-violet-800">Câu ${i+1} • Đúng/Sai</span><span class="${blank?"text-amber-700":"text-sky-700"}">${!showK?(blank?"⚠️ Bỏ trống":"Đã chọn"):blank?`⚠️ Bỏ trống • 0/${p}đ`:`${got}/${p}đ`}</span></div>
             <div class="font-bold text-sm whitespace-pre-wrap">${esc(q.text)}</div>${qImgHtml}
-            ${["a","b","c","d"].map((lt,oi)=>{ const ok=st[oi]&&st[oi]===k[oi]; return `<div class="flex justify-between gap-2 p-2 rounded-xl border text-xs ${ok?"bg-emerald-50 border-emerald-200":!st[oi]?"bg-amber-50/60 border-amber-200":"bg-rose-50 border-rose-200"}"><span class="font-bold"><b>${lt})</b> ${esc(q.options?.[oi]||"")}</span><span class="font-black shrink-0">Chọn: ${st[oi]==="Đ"?"Đúng":st[oi]==="S"?"Sai":"Bỏ trống"}${showK?` | ĐA: ${k[oi]==="Đ"?"Đúng":"Sai"}`:""}</span></div>`; }).join("")}</div>`;
+            ${["a","b","c","d"].map((lt,oi)=>{ const ok=st[oi]&&st[oi]===k[oi]; return `<div class="flex justify-between gap-2 p-2 rounded-xl border text-xs ${!showK?"bg-white":ok?"bg-emerald-50 border-emerald-200":!st[oi]?"bg-amber-50/60 border-amber-200":"bg-rose-50 border-rose-200"}"><span class="font-bold"><b>${lt})</b> ${esc(q.options?.[oi]||"")}</span><span class="font-black shrink-0">Chọn: ${st[oi]==="Đ"?"Đúng":st[oi]==="S"?"Sai":"Bỏ trống"}${showK?` | ĐA: ${k[oi]==="Đ"?"Đúng":"Sai"}`:""}</span></div>`; }).join("")}</div>`;
         }
         if (q.type==="short") {
           const ok = got > 0;
-          const cardCls = ok ? "border-emerald-200 bg-emerald-50/40" : blank ? "border-amber-200 bg-amber-50/35" : "border-rose-200 bg-rose-50/40";
+          const cardCls = !showK ? "border-purple-200 bg-white" : ok ? "border-emerald-200 bg-emerald-50/40" : blank ? "border-amber-200 bg-amber-50/35" : "border-rose-200 bg-rose-50/40";
           return `<div class="p-3.5 rounded-2xl border-2 ${cardCls} space-y-1">
-            <div class="flex flex-wrap justify-between gap-2 text-xs font-black"><span class="text-violet-800">Câu ${i+1} • Trả lời ngắn</span><span class="${ok?"text-emerald-700":blank?"text-amber-700":"text-rose-700"}">${ok?`✅ +${got}đ`:blank?`⚠️ Bỏ trống • 0/${p}đ`:`❌ 0/${p}đ`}</span></div>
+            <div class="flex flex-wrap justify-between gap-2 text-xs font-black"><span class="text-violet-800">Câu ${i+1} • Trả lời ngắn</span><span class="${!showK?"text-slate-500":ok?"text-emerald-700":blank?"text-amber-700":"text-rose-700"}">${!showK?(blank?"⚠️ Bỏ trống":"Đã nhập"):ok?`✅ +${got}đ`:blank?`⚠️ Bỏ trống • 0/${p}đ`:`❌ 0/${p}đ`}</span></div>
             <div class="font-bold text-sm whitespace-pre-wrap">${esc(q.text)}</div>${qImgHtml}
             <div class="text-xs font-bold flex flex-wrap gap-4"><span>✍️ Em gõ: <b>${esc(a||"(Bỏ trống)")}</b></span>${showK?`<span>🔑 Đáp án: <b class="text-emerald-700">${esc(q.answer)}</b></span>`:""}</div></div>`;
         }
@@ -1382,7 +1347,8 @@
           ${qIs.length?`<div class="flex flex-wrap gap-2">${qIs.map(it=>{ const e=sub.editedEssayImages?.[it.gi]; return `<div class="relative"><img src="${e||it.src}" onclick="zoomImg(this.src)" class="w-28 h-28 object-cover rounded-xl border-2 ${e?"border-rose-500":"border-slate-300"} cursor-zoom-in" />${e?`<span class="absolute bottom-1 left-1 px-1 rounded bg-rose-600 text-white text-[10px] font-black">✏️ Bút đỏ</span>`:""}</div>`; }).join("")}</div>`:""}
           ${showK && q.answer ? `<div class="p-2 rounded-xl bg-amber-50 border border-amber-200 text-xs whitespace-pre-wrap"><b>🔑 Barem / Lời giải:</b>\n${esc(q.answer)}</div>`:""}
         </div>`;
-      }).join("");
+      });
+      const cardsHtml = cards.map((c,i)=>{ const line = logLine(sub, qs[i]); return line ? `<div>${c}<div class="px-3 pt-1">${line}</div></div>` : c; }).join("");
 
       const blankCnt = Math.max(0, objTot - objAns);
       const violCnt = (sub.violations || []).length;
@@ -1405,7 +1371,8 @@
         ${hasLegacyMismatch?`<div class="p-3 rounded-2xl bg-rose-50 border-2 border-rose-300 text-xs font-bold text-rose-800">⚠️ <b>Phát hiện lệch mã câu hỏi (từ bản cũ):</b> Bài nộp này có ${ansKeys.length} câu đã lưu theo mã câu hỏi cũ trước khi đề bị xóa hết & tải lại. Bản cập nhật hiện tại đã tự khóa chống lệch mã cho các lần sửa sau; với riêng bài cũ này, thầy có thể cấp <b>+1 lượt</b> hoặc xóa lượt này cho học sinh làm lại.</div>`:""}
         <div class="text-[11px] font-bold text-slate-500 px-1">Chú thích: <b>👈</b> = Học sinh chọn • <b>✅</b> = Đáp án đúng của đề • <b>⚠️ Bỏ trống</b> = Chưa chọn đáp án</div>
         ${sub.feedback?`<div class="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-sm whitespace-pre-wrap"><b>👨‍🏫 Thầy Sơn nhận xét:</b>\n${esc(sub.feedback)}</div>`:""}
-        <div class="space-y-3">${cards}</div>
+        ${!showK?`<div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-sm font-bold text-amber-900">🔒 ${ansMode(ex)==="never"?"Thầy không công bố đáp án cho đề này.":ex.closeAt?`Đáp án sẽ mở sau khi bài kiểm tra khóa lúc ${fmtT(ex.closeAt)}.`:"Đáp án sẽ mở sau khi thầy khóa bài kiểm tra."}</div>`:""}
+        <div class="space-y-3">${cardsHtml}</div>
       </div>`, "max-w-4xl");
     };
 
@@ -1424,7 +1391,7 @@
         a.innerHTML=`<button onclick="seedData()" class="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-900 font-extrabold text-xs">✨ Mẫu</button><button onclick="logoutT()" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 font-extrabold text-xs">🚪 Đăng xuất</button>`;
       } else {
         b.classList.add("hidden");
-        a.innerHTML = S.view==="landing" ? `<button onclick="openStuAuth('login')" class="btn-3d px-3 py-1.5 rounded-xl bg-sky-400 text-[#1e1b4b] font-extrabold text-sm">🔑 Học sinh</button><button onclick="openMobEntry()" class="btn-3d px-3 py-1.5 rounded-xl bg-emerald-400 text-[#1e1b4b] font-extrabold text-sm">📱 Gửi ảnh</button><button onclick="openTLogin()" class="btn-3d px-3 py-1.5 rounded-xl bg-[#7c3aed] text-white font-extrabold text-sm">👨‍🏫 Giáo viên</button>` : "";
+        a.innerHTML = S.view==="landing" ? `<button onclick="openStuAuth('login')" class="btn-3d px-3 py-1.5 rounded-xl bg-sky-400 text-[#3b3457] font-extrabold text-sm">🔑 Học sinh</button><button onclick="openMobEntry()" class="btn-3d px-3 py-1.5 rounded-xl bg-emerald-400 text-[#3b3457] font-extrabold text-sm">📱 Gửi ảnh</button><button onclick="openTLogin()" class="btn-3d px-3 py-1.5 rounded-xl bg-violet-600 text-white font-extrabold text-sm">👨‍🏫 Giáo viên</button>` : "";
       }
       const root = $("app-root");
       if (S.view==="mobile_transfer") renderMob(root);
@@ -1444,26 +1411,23 @@
           <h3 class="text-2xl font-extrabold leading-none mb-1">${esc(g.name)}</h3>
           <p class="text-sm text-slate-600 font-bold mb-3">${esc(g.desc||"Không gian riêng tư")}</p>
           <div class="grid grid-cols-3 gap-1.5 text-center text-xs font-black">
-            <div class="rounded-xl bg-violet-100 border-2 border-[#1e1b4b] py-1.5">👩‍🎓<br>${S.students.filter(s=>s.gradeId===g.id).length} HS</div>
-            <div class="rounded-xl bg-sky-100 border-2 border-[#1e1b4b] py-1.5">📝<br>${S.homeworks.filter(h=>h.gradeId===g.id).length} Bài tập</div>
-            <div class="rounded-xl bg-amber-100 border-2 border-[#1e1b4b] py-1.5">🏆<br>${S.exams.filter(e=>e.gradeId===g.id).length} Cuộc thi</div>
+            <div class="rounded-xl bg-violet-100 py-1.5">👩‍🎓<br>${S.students.filter(s=>s.gradeId===g.id).length} HS</div>
+            <div class="rounded-xl bg-sky-100 py-1.5">📝<br>${S.homeworks.filter(h=>h.gradeId===g.id).length} Bài tập</div>
+            <div class="rounded-xl bg-amber-100 py-1.5">🏆<br>${S.exams.filter(e=>e.gradeId===g.id).length} Cuộc thi</div>
           </div></div>`).join("");
       root.innerHTML = `<section class="hero">
           <div>
             <h2>Chào em, vào lớp thôi! 🎒</h2>
             <p class="mt-3 text-base">Làm bài tập, tham gia cuộc thi và xem điểm cùng nhận xét của Thầy Sơn ở một nơi.</p>
             ${gs.length ? `<div class="hero-cta">
-              <button onclick="openStuAuth('login')" class="btn-3d bg-[#7c3aed] text-white">🔑 Vào lớp</button>
-              <button onclick="openStuAuth('register')" class="btn-3d bg-white text-[#1e1b4b]">📝 Tạo tài khoản</button>
+              <button onclick="openStuAuth('login')" class="btn-3d bg-violet-600 text-white">🔑 Vào lớp</button>
+              <button onclick="openStuAuth('register')" class="btn-3d bg-white text-[#3b3457]">📝 Tạo tài khoản</button>
             </div>` : ""}
           </div>
-          <div class="hero-stage" aria-hidden="true">
-            <div class="hero-sun"></div><div class="rocket">🚀</div>
-            <span class="orbit">π</span><span class="orbit">√</span><span class="orbit">x²</span>
-          </div>
+          <div class="mascot" aria-hidden="true">🐰</div>
         </section>
         ${gs.length ? `<h3 class="text-2xl font-extrabold mb-3">Chọn khối lớp của em 👇</h3><div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">${cards}</div>`
-        : `<div class="card p-8 text-center max-w-md mx-auto"><div class="text-5xl mb-2">🏫</div><h3 class="text-xl font-extrabold mb-3">Lớp chưa mở cửa</h3><p class="text-sm font-bold text-slate-600 mb-4">Chưa có khối lớp nào. Giáo viên đăng nhập để tạo khối.</p><button onclick="openTLogin()" class="btn-3d px-6 py-2.5 rounded-2xl bg-[#7c3aed] text-white">👨‍🏫 Đăng nhập Giáo viên</button></div>`}`;
+        : `<div class="card p-8 text-center max-w-md mx-auto"><div class="text-5xl mb-2">🏫</div><h3 class="text-xl font-extrabold mb-3">Lớp chưa mở cửa</h3><p class="text-sm font-bold text-slate-600 mb-4">Chưa có khối lớp nào. Giáo viên đăng nhập để tạo khối.</p><button onclick="openTLogin()" class="btn-3d px-6 py-2.5 rounded-2xl bg-violet-600 text-white">👨‍🏫 Đăng nhập Giáo viên</button></div>`}`;
     }
 
     // --- ĐĂNG NHẬP & ĐĂNG KÝ TÀI KHOẢN HỌC SINH ---
@@ -1762,7 +1726,7 @@
         const ok = await confirmBox("Bắt đầu làm bài kiểm tra?", `Cuộc thi "${ex.title}" giới hạn ${info.max} lượt thi. Đây là lượt thứ ${info.used + 1}/${info.max} của em (thời gian ${ex.duration} phút). Em đã sẵn sàng chưa?`, "⚡");
         if (!ok) return;
       }
-      S.ex=ex; S.exAns={}; S.exImgs={}; S.exViols=[]; S.exAway=null; S.exLastWarn=0; S.exGrace=false; S.exSubmitting=false; S.exLeft=Math.min((+ex.duration||15)*60, ex.closeAt?Math.max(30,Math.floor((ex.closeAt-Date.now())/1000)):1e9); S.exStartAt=Date.now(); S.view="exam_taking";
+      S.ex=ex; S.exLog=[]; S.exAns={}; S.exImgs={}; S.exViols=[]; S.exAway=null; S.exLastWarn=0; S.exGrace=false; S.exSubmitting=false; S.exLeft=Math.min((+ex.duration||15)*60, ex.closeAt?Math.max(30,Math.floor((ex.closeAt-Date.now())/1000)):1e9); S.exStartAt=Date.now(); S.view="exam_taking";
       document.documentElement.requestFullscreen?.().catch(()=>{});
       document.addEventListener("visibilitychange", visH); window.addEventListener("blur", blurH); window.addEventListener("focus", retH);
       clearInterval(S.exTimer);
@@ -1797,10 +1761,10 @@
         </div></div>
         <div class="space-y-3.5">${(ex.questions||[]).map((q,i)=>{
           let b = "";
-          if(q.type==="mc") b=`<div class="grid sm:grid-cols-2 gap-2 mt-2">${["A","B","C","D"].map((lt,oi)=>{ if(!q.options?.[oi]&&oi>=2) return ""; const ck=S.exAns[q.id]===lt; return `<label class="flex gap-2 p-2.5 rounded-xl border-2 cursor-pointer ${ck?"border-violet-600 bg-violet-50":"border-slate-200"} ${lk?"opacity-60 pointer-events-none":""}"><input type="radio" name="q_${q.id}" ${ck?"checked":""} onchange="S.exAns['${q.id}']='${lt}';render()" /><span class="text-sm font-bold"><b>${lt}.</b> ${esc(q.options?.[oi]||"")}</span></label>`; }).join("")}</div>`;
+          if(q.type==="mc") b=`<div class="grid sm:grid-cols-2 gap-2 mt-2">${["A","B","C","D"].map((lt,oi)=>{ if(!q.options?.[oi]&&oi>=2) return ""; const ck=S.exAns[q.id]===lt; return `<label class="flex gap-2 p-2.5 rounded-xl border-2 cursor-pointer ${ck?"border-violet-600 bg-violet-50":"border-slate-200"} ${lk?"opacity-60 pointer-events-none":""}"><input type="radio" name="q_${q.id}" ${ck?"checked":""} onchange="S.exAns['${q.id}']='${lt}';logAns('${q.id}','${lt}');render()" /><span class="text-sm font-bold"><b>${lt}.</b> ${esc(q.options?.[oi]||"")}</span></label>`; }).join("")}</div>`;
           else if(q.type==="tf") { const cur=Array.isArray(S.exAns[q.id])?S.exAns[q.id]:["","","",""]; b=`<div class="space-y-1.5 mt-2 ${lk?"opacity-60 pointer-events-none":""}">${["a","b","c","d"].map((lt,oi)=>`<div class="flex justify-between gap-2 p-2 rounded-xl bg-slate-50 border"><span class="text-sm font-bold"><b>${lt})</b> ${esc(q.options?.[oi]||"")}</span><div class="flex gap-1 shrink-0"><button type="button" onclick="setTf('${q.id}',${oi},'Đ')" class="px-2.5 py-1 rounded-lg text-xs font-black border ${cur[oi]==="Đ"?"bg-emerald-500 text-white":"bg-white"}">Đúng</button><button type="button" onclick="setTf('${q.id}',${oi},'S')" class="px-2.5 py-1 rounded-lg text-xs font-black border ${cur[oi]==="S"?"bg-rose-500 text-white":"bg-white"}">Sai</button></div></div>`).join("")}</div>`; }
-          else if(q.type==="short") b=`<div class="mt-2 ${lk?"opacity-60 pointer-events-none":""}"><input id="sh_${q.id}" value="${esc(S.exAns[q.id]||"")}" oninput="S.exAns['${q.id}']=this.value" placeholder="Nhập đáp án ngắn (VD: 1/2 hoặc 0,5)..." class="w-full sm:w-72 px-3 py-2 rounded-xl border-2 border-purple-200 font-black" /></div>`;
-          else { const imgs=S.exImgs[q.id]||[]; b=`<div class="mt-2 space-y-2"><div class="${lk?"opacity-60 pointer-events-none":""}">${mathBar(`es_${q.id}`,`ep_${q.id}`)}<textarea id="es_${q.id}" rows="3" oninput="S.exAns['${q.id}']=this.value;updMathPv('es_${q.id}','ep_${q.id}')" placeholder="Gõ lời giải tự luận..." class="w-full p-2.5 rounded-xl border-2 border-purple-200 text-sm">${esc(S.exAns[q.id]||"")}</textarea><div id="ep_${q.id}" class="p-2 rounded-xl bg-slate-50 border text-sm min-h-[26px]">${esc(S.exAns[q.id]||"")}</div></div>
+          else if(q.type==="short") b=`<div class="mt-2 ${lk?"opacity-60 pointer-events-none":""}"><input id="sh_${q.id}" value="${esc(S.exAns[q.id]||"")}" oninput="S.exAns['${q.id}']=this.value;logAns('${q.id}',this.value)" placeholder="Nhập đáp án ngắn (VD: 1/2 hoặc 0,5)..." class="w-full sm:w-72 px-3 py-2 rounded-xl border-2 border-purple-200 font-black" /></div>`;
+          else { const imgs=S.exImgs[q.id]||[]; b=`<div class="mt-2 space-y-2"><div class="${lk?"opacity-60 pointer-events-none":""}">${mathBar(`es_${q.id}`,`ep_${q.id}`)}<textarea id="es_${q.id}" rows="3" oninput="S.exAns['${q.id}']=this.value;logAns('${q.id}',this.value);updMathPv('es_${q.id}','ep_${q.id}')" placeholder="Gõ lời giải tự luận..." class="w-full p-2.5 rounded-xl border-2 border-purple-200 text-sm">${esc(S.exAns[q.id]||"")}</textarea><div id="ep_${q.id}" class="p-2 rounded-xl bg-slate-50 border text-sm min-h-[26px]">${esc(S.exAns[q.id]||"")}</div></div>
             <div class="flex flex-wrap gap-1.5"><button type="button" onclick="openQr(a=>addExI('${q.id}',a))" class="btn-3d px-3 py-1 rounded-xl bg-emerald-500 text-white font-black text-xs">📱 QR từ ĐT</button><button type="button" onclick="openCam(s=>addExI('${q.id}',[s]))" class="btn-3d px-3 py-1 rounded-xl bg-sky-500 text-white font-black text-xs">📸 Webcam</button><label class="btn-3d px-3 py-1 rounded-xl bg-violet-500 text-white font-black text-xs cursor-pointer">🖼️ Tải ảnh<input type="file" accept="image/*" multiple class="hidden" onchange="hExF('${q.id}',this.files)" /></label></div>
             <div class="flex flex-wrap gap-2">${imgs.map((s,k)=>`<div class="relative"><img src="${s}" class="w-20 h-20 object-cover rounded-xl border" /><button type="button" onclick="S.exImgs['${q.id}'].splice(${k},1);render()" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-500 text-white text-[10px]">✕</button></div>`).join("")}</div></div>`; }
           return `<div class="card p-4"><div class="flex justify-between mb-1.5"><span class="px-2 py-0.5 rounded bg-violet-100 text-violet-800 font-black text-xs">Câu ${i+1} • ${tM[q.type]}</span><span class="text-xs font-bold text-slate-500">${q.points||1}đ</span></div>
@@ -1808,8 +1772,8 @@
             ${(q.images||[]).length?`<div class="flex flex-wrap gap-2 my-2">${q.images.map(s=>`<img src="${s}" onclick="zoomImg(this.src)" class="max-h-56 rounded-xl border cursor-zoom-in" />`).join("")}</div>`:""}${b}</div>`;
         }).join("")}</div>`;
     }
-    window.setTf = (qid,i,v) => { if(!Array.isArray(S.exAns[qid])) S.exAns[qid]=["","","",""]; S.exAns[qid][i]=v; render(); };
-    window.addExI = (qid,a) => { if(!S.exImgs[qid]) S.exImgs[qid]=[]; S.exImgs[qid].push(...a); render(); };
+    window.setTf = (qid,i,v) => { if(!Array.isArray(S.exAns[qid])) S.exAns[qid]=["","","",""]; S.exAns[qid][i]=v; logAns(qid, "abcd"[i]+") "+(v==="Đ"?"Đúng":"Sai")); render(); };
+    window.addExI = (qid,a) => { if(!S.exImgs[qid]) S.exImgs[qid]=[]; S.exImgs[qid].push(...a); logAns(qid, `Thêm ${a.length} ảnh`); render(); };
     window.hExF = async (qid,fs) => { const a=[]; for(const f of Array.from(fs||[])) a.push(await compressImg(f)); addExI(qid,a); };
     window.cfEndEx = async () => { if(await confirmBox("Nộp bài thi?","Em chắc chắn muốn nộp bài ngay?","🚀")) endEx("Học sinh tự nộp"); };
     async function endEx(reason) {
@@ -1824,7 +1788,7 @@
       (ex.questions||[]).forEach((q, i) => { if (S.exAns[q.id] !== undefined) answersByIdx[String(i)] = S.exAns[q.id]; });
       const { autoScore, det } = gradeObj(ex, S.exAns, answersByIdx), hasE = (ex.questions||[]).some(q=>q.type==="essay"), sid = uid("exs");
       try {
-        await dbSave("examSubs", sid, { examId:ex.id, gradeId:S.student.gradeId, studentId:S.student.id||"", studentUsername:S.student.username||"", studentName:S.student.name, mascot:S.student.mascot, answers:S.exAns, answersByIdx, essayImages:S.exImgs, editedEssayImages:{}, autoScore, essayScore:hasE?null:0, totalScore:autoScore, detailScores:det, violations:S.exViols, submitReason:reason, attemptNo:info.used+1, startedAt:S.exStartAt||null, endedAt:Date.now(), createdAt:Date.now() });
+        await dbSave("examSubs", sid, { examId:ex.id, gradeId:S.student.gradeId, studentId:S.student.id||"", studentUsername:S.student.username||"", studentName:S.student.name, mascot:S.student.mascot, answers:S.exAns, answerLog:S.exLog||[], answersByIdx, essayImages:S.exImgs, editedEssayImages:{}, autoScore, essayScore:hasE?null:0, totalScore:autoScore, detailScores:det, violations:S.exViols, submitReason:reason, attemptNo:info.used+1, startedAt:S.exStartAt||null, endedAt:Date.now(), createdAt:Date.now() });
       } finally { S.exSubmitting = false; }
       S.ex=null; S.view="student"; S.sTab="scores"; if(typeof confetti==="function") confetti({particleCount:80,spread:70});
       toast(`Đã nộp (Lần ${info.used+1})! Tự chấm: ${autoScore}đ`,"success"); render(); setTimeout(()=>openExReview(sid), 250);
@@ -2009,7 +1973,7 @@
             ${subs.length?`<div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead class="text-xs text-slate-500 border-b"><tr><th class="py-1.5">Học sinh</th><th>Lần</th><th>Vào thi</th><th>Nộp bài</th><th>Tự chấm</th><th>Tổng</th><th>Vi phạm</th><th class="text-right">Thao tác</th></tr></thead><tbody class="divide-y">${subs.map(s=>{
               const sk = getSubStuKey(s), used = subs.filter(x=>getSubStuKey(x)===sk).length, exA = Number(ex.extraAttempts?.[sk])||0, effMax = bm>0 ? bm+exA : 0;
               const rs = s.submitReason || "", rsWarn = /vi phạm|hết giờ/i.test(rs);
-              return `<tr><td class="py-2"><div class="font-extrabold">${esc(s.mascot||"")} ${esc(s.studentName)}</div>${rs?`<div class="text-[10px] font-bold ${rsWarn?"text-rose-600":"text-slate-400"}">${esc(rs)}</div>`:""}</td><td class="text-xs font-bold ${effMax&&used>=effMax?"text-rose-600":"text-slate-600"}">${s.attemptNo?`#${s.attemptNo}`:`${used}`}${effMax?` / ${effMax}`:""}</td><td class="text-xs font-bold text-slate-600 whitespace-nowrap">${fmtTS(s.startedAt)||"—"}</td><td class="text-xs font-bold text-slate-600 whitespace-nowrap">${fmtTS(subEnd(s))}${subDur(s)?`<div class="text-[10px] text-slate-400">⏳ ${subDur(s)}</div>`:""}</td><td class="font-bold text-sky-700">${s.autoScore??0}</td><td class="font-black text-emerald-700">${s.totalScore??s.autoScore??0}</td><td><button onclick="viewViols('${s.id}')" class="px-2 py-0.5 rounded text-xs font-black ${(s.violations||[]).length?"bg-rose-100 text-rose-700":"bg-emerald-50 text-emerald-700"}">${(s.violations||[]).length} lần</button></td><td class="text-right space-x-1 whitespace-nowrap">${bm>0?`<button onclick="grantExAttempt('${ex.id}','${s.id}')" class="px-2 py-1 rounded-lg bg-sky-100 text-sky-800 font-black text-xs" title="Cấp thêm 1 lượt thi cho học sinh này">➕ +1</button>`:""}<button onclick="openGrade('${s.id}',true)" class="px-2 py-1 rounded-lg bg-violet-600 text-white font-black text-xs">✏️ Chấm TL</button><button onclick="openExReview('${s.id}')" class="px-2 py-1 rounded-lg bg-sky-500 text-white font-black text-xs">🔍</button><button onclick="exportPDF('${s.id}',true)" class="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-xs">📄</button><button onclick="delExSub('${s.id}')" class="px-2 py-1 rounded-lg bg-slate-100 text-rose-600 font-black text-xs" title="Xóa lượt thi này">🗑️</button></td></tr>`;
+              return `<tr><td class="py-2"><div class="font-extrabold">${esc(s.mascot||"")} ${esc(s.studentName)}</div>${rs?`<div class="text-[10px] font-bold ${rsWarn?"text-rose-600":"text-slate-400"}">${esc(rs)}</div>`:""}</td><td class="text-xs font-bold ${effMax&&used>=effMax?"text-rose-600":"text-slate-600"}">${s.attemptNo?`#${s.attemptNo}`:`${used}`}${effMax?` / ${effMax}`:""}</td><td class="text-xs font-bold text-slate-600 whitespace-nowrap">${fmtTS(s.startedAt)||"—"}</td><td class="text-xs font-bold text-slate-600 whitespace-nowrap">${fmtTS(subEnd(s))}${subDur(s)?`<div class="text-[10px] text-slate-400">⏳ ${subDur(s)}</div>`:""}</td><td class="font-bold text-sky-700">${s.autoScore??0}</td><td class="font-black text-emerald-700">${s.totalScore??s.autoScore??0}</td><td><button onclick="viewViols('${s.id}')" class="px-2 py-0.5 rounded text-xs font-black ${(s.violations||[]).length?"bg-rose-100 text-rose-700":"bg-emerald-50 text-emerald-700"}">${(s.violations||[]).length} lần</button></td><td class="text-right space-x-1 whitespace-nowrap">${bm>0?`<button onclick="grantExAttempt('${ex.id}','${s.id}')" class="px-2 py-1 rounded-lg bg-sky-100 text-sky-800 font-black text-xs" title="Cấp thêm 1 lượt thi cho học sinh này">➕ +1</button>`:""}<button onclick="openGrade('${s.id}',true)" class="px-2 py-1 rounded-lg bg-violet-600 text-white font-black text-xs">✏️ Chấm TL</button><button onclick="openExReview('${s.id}')" class="px-2 py-1 rounded-lg bg-sky-500 text-white font-black text-xs">🔍</button><button onclick="viewAnsLog('${s.id}')" title="Nhật ký chọn đáp án" class="px-2 py-1 rounded-lg bg-amber-100 text-amber-900 font-black text-xs">🕐</button><button onclick="exportPDF('${s.id}',true)" class="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-xs">📄</button><button onclick="delExSub('${s.id}')" class="px-2 py-1 rounded-lg bg-slate-100 text-rose-600 font-black text-xs" title="Xóa lượt thi này">🗑️</button></td></tr>`;
             }).join("")}</tbody></table></div>`:`<div class="text-xs text-slate-400 italic">Chưa có học sinh thi.</div>`}</div>`;
         }).join("") : `<div class="card p-8 text-center font-bold text-slate-500">${curG?esc(curG.name)+" chưa có đề thi nào.":"Chưa có khối lớp nào."}</div>`}</div>`;
     }
@@ -2071,7 +2035,8 @@
         </div>
         ${schedForm("eb",ex)}
         <div class="flex flex-wrap gap-4">
-          <label class="inline-flex items-center gap-2 text-xs font-black text-violet-900 cursor-pointer"><input id="eb-sa" type="checkbox" ${ex?.showAnswers!==false?"checked":""} class="accent-violet-600" /> Cho học sinh xem lại đáp án & lời giải sau khi nộp</label>
+          <label class="inline-flex flex-wrap items-center gap-2 text-xs font-black text-violet-900">Học sinh xem đáp án & lời giải
+            <select id="eb-am" class="px-2 py-1.5 rounded-lg border-2 border-purple-200 bg-white font-bold">${[["submit","Ngay sau khi nộp"],["closed","Chỉ sau khi bài kiểm tra khóa"],["never","Không cho xem"]].map(([v,t])=>`<option value="${v}" ${ansMode(ex)===v?"selected":""}>${t}</option>`).join("")}</select></label>
           ${subCnt ? `<label class="inline-flex items-center gap-2 text-xs font-black text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 cursor-pointer"><input id="eb-rg" type="checkbox" checked class="accent-emerald-600" /> Tự chấm lại điểm cho ${subCnt} bài đã nộp khi lưu</label>` : ""}
         </div>
 
@@ -2277,10 +2242,11 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
       }
       const maxAttempts = Math.max(0, parseInt($("eb-ma").value, 10) || 0);
       { const _o=toTs($("eb-open").value), _c=toTs($("eb-close").value); if (_o&&_c&&_c<=_o) return toast("Giờ khóa phải sau giờ mở!","warn"); }
-      const examObj = { id, title, gradeId:$("eb-g").value, duration:+$("eb-d").value||45, maxViolations:+$("eb-v").value||3, maxAttempts, extraAttempts:old?.extraAttempts||{}, openAt:toTs($("eb-open").value), closeAt:toTs($("eb-close").value), showAnswers:$("eb-sa").checked, graceMinutes:old?.graceMinutes??5, questions:finalQs, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() };
+      const examObj = { id, title, gradeId:$("eb-g").value, duration:+$("eb-d").value||45, maxViolations:+$("eb-v").value||3, maxAttempts, extraAttempts:old?.extraAttempts||{}, openAt:toTs($("eb-open").value), closeAt:toTs($("eb-close").value), answerMode:$("eb-am").value, showAnswers:$("eb-am").value!=="never", graceMinutes:old?.graceMinutes??5, questions:finalQs, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() };
       await dbSave("exams", id, examObj); S.tExGrade = examObj.gradeId;
       let cnt = 0; if ($("eb-rg")?.checked) cnt = await regradeExamSubs(examObj, false);
-      closeModal(); toast(cnt ? `Đã lưu đề & chấm lại điểm cho ${cnt} bài đã nộp!` : "Đã lưu & cập nhật đề thi trực tiếp!", "success");
+      closeModal(); if (examObj.answerMode==="closed" && !examObj.closeAt) toast("Đề chưa hẹn giờ khóa: đáp án chỉ mở khi thầy bấm 🔒 Khóa ngay.","warn");
+      toast(cnt ? `Đã lưu đề & chấm lại điểm cho ${cnt} bài đã nộp!` : "Đã lưu & cập nhật đề thi trực tiếp!", "success");
     };
     window.delEx = async id => { if(!(await confirmBox("Xóa đề thi?","Xóa luôn kết quả thi?","🗑️"))) return; for(const s of S.examSubs.filter(x=>x.examId===id)) await dbDel("examSubs",s.id); await dbDel("exams",id); };
     window.grantExAttempt = async (exId, subId) => {
