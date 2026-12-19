@@ -1845,17 +1845,21 @@ input:focus,textarea:focus,select:focus{border-color:var(--lav)!important;box-sh
     const localW = q => ({ mc:1, tf:2, short:1.5, essay:3 }[q.type] || 1);
     function fitTotal(raw, total) {
       const n = raw.length; if (!n) return [];
-      const step = n*0.25 <= total ? 0.25 : 0.05, s0 = raw.reduce((a,b)=>a+b,0) || n;
+      const step = [0.25,0.1,0.05,0.01].find(st => n*st <= total+1e-9 && total/n/st >= 4) || 0.01, s0 = raw.reduce((a,b)=>a+b,0) || n;
       const out = raw.map(x => Math.max(step, Math.round(total*x/s0/step)*step));
       const order = out.map((_,i)=>i).sort((a,b)=>raw[b]-raw[a]);
       let diff = +(total - out.reduce((a,b)=>a+b,0)).toFixed(4), guard = 0;
-      while (Math.abs(diff) >= step/2 && guard++ < 1000) {
+      while (Math.abs(diff) >= step/2 && guard++ < 20000) {
         const dir = diff > 0 ? 1 : -1; let moved = false;
         const cand = out.map((_,i)=>i).filter(i => dir > 0 || out[i]-step >= step-1e-9).sort((a,b)=> dir > 0 ? (out[a]/raw[a] - out[b]/raw[b]) : (out[b]/raw[b] - out[a]/raw[a]));
         if (cand.length) { const i = cand[0]; out[i] += dir*step; diff = +(diff - dir*step).toFixed(4); moved = true; }
         if (!moved) break;
       }
       return out.map(v => +v.toFixed(2));
+    }
+    function equalPts(n, total) {
+      if (!n) return []; const cents = Math.round(total*100), base = Math.floor(cents/n), extra = cents - base*n;
+      return Array.from({length:n}, (_,i)=> (base + (i < extra ? 1 : 0))/100);
     }
     const WEIGHT_SCHEMA = { type:"ARRAY", items:{ type:"OBJECT", properties:{ n:{type:"NUMBER"}, w:{type:"NUMBER"} }, required:["n","w"] } };
     const SOLVE_SCHEMA = { type:"ARRAY", items:{ type:"OBJECT", properties:{ n:{type:"NUMBER"}, answer:{type:"STRING"}, solution:{type:"STRING"} }, required:["n","answer","solution"] } };
@@ -1919,6 +1923,11 @@ Quy tắc:
       } catch (e) { setBoxSt("eb-ai-st","err",`❌ ${esc(e.message)}`); }
     };
 
+    window.exEqualPts = () => {
+      if (!S.bQs.length) return toast("Chưa có câu hỏi nào!","warn");
+      const tot = exTot(), pts = equalPts(S.bQs.length, tot); S.bQs.forEach((q,i)=>{ q.points = pts[i]; }); renBQs();
+      setBoxSt("eb-ai-st","ok",`✅ Đã chia đều ${fmtPts(tot)} điểm cho ${S.bQs.length} câu (${fmtPts(Math.min(...pts))}${Math.min(...pts)!==Math.max(...pts)?`–${fmtPts(Math.max(...pts))}`:""} điểm/câu, tổng đúng ${fmtPts(tot)}).`);
+    };
     // ---------- BÀI TẬP ----------
     const hwTotal = () => Math.max(1, +($("hw-tot")?.value) || 10);
     function compileKey(qs, total) {
@@ -1932,7 +1941,7 @@ Quy tắc:
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-1.5"><span class="font-black text-xs text-sky-800">Câu ${i+1}</span>
             <select onchange="updHwQ(${i},'type',this.value)" class="px-2 py-0.5 rounded-lg border bg-white text-xs font-black">${Object.entries(QTYPE_VN).map(([v,t])=>`<option value="${v}" ${q.type===v?"selected":""}>${t}</option>`).join("")}</select></div>
-          <div class="flex items-center gap-2"><label class="text-xs font-bold">Điểm <input type="number" step="0.25" min="0" value="${q.points}" oninput="updHwQ(${i},'points',this.value)" class="w-16 px-1 py-0.5 rounded border bg-white text-center font-black" /></label>
+          <div class="flex items-center gap-2"><label class="text-xs font-bold">Điểm <input type="number" step="any" min="0" value="${q.points}" oninput="updHwQ(${i},'points',this.value)" class="w-16 px-1 py-0.5 rounded border bg-white text-center font-black" /></label>
             <button type="button" onclick="S.hwQs.splice(${i},1);renHwQs();syncHwKey()" class="text-rose-600 font-black text-xs">🗑️</button></div>
         </div>
         <textarea rows="3" oninput="updHwQ(${i},'text',this.value)" class="w-full p-2 rounded-xl border text-sm font-semibold bg-white">${esc(q.text||"")}</textarea>
@@ -1956,6 +1965,11 @@ Quy tắc:
       S.hwQs = p.map((q,i)=>({ ...q, images:[], solution:"", points:pts[i] }));
       renHwQs(); syncHwKey(true);
       toast(`✂️ Đã tách ${p.length} câu & chia ${fmtPts(hwTotal())} điểm. Thầy có thể sửa từng câu.`,"success"); return p.length;
+    };
+    window.hwEqualPts = () => {
+      if (!S.hwQs.length) return toast("Chưa có câu nào!","warn");
+      const pts = equalPts(S.hwQs.length, hwTotal()); S.hwQs.forEach((q,i)=>{ q.points = pts[i]; }); renHwQs(); syncHwKey();
+      toast(`Đã chia đều ${fmtPts(hwTotal())} điểm cho ${S.hwQs.length} câu.`,"success");
     };
     window.hwEvenPts = async () => { if(!S.hwQs.length) return toast("Chưa có câu nào!","warn"); await applyPoints(S.hwQs, hwTotal(), false); renHwQs(); syncHwKey(); };
     window.hwAiPts = async () => {
@@ -2026,7 +2040,8 @@ Quy tắc:
             <button type="button" onclick="hwSplitLocal()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-sky-600 text-white font-black text-xs">✂️ Tự tách câu</button>
             <button type="button" onclick="hwAiAll()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-fuchsia-500 text-white font-black text-xs" title="Tách câu → chia điểm theo độ khó → giải & lập barem">✨ AI làm tất cả</button>
             <button type="button" onclick="hwAiPts()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-violet-600 text-white font-black text-xs">⚖️ AI chia điểm</button>
-            <button type="button" onclick="hwEvenPts()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-white border text-sky-900 font-black text-xs">➗ Chia nhanh</button>
+            <button type="button" onclick="hwEqualPts()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-emerald-500 text-white font-black text-xs" title="Mọi câu bằng nhau, tổng đúng bằng Tổng điểm">🟰 Chia đều tất cả</button>
+            <button type="button" onclick="hwEvenPts()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-white border text-sky-900 font-black text-xs" title="Câu khó/tự luận nhiều điểm hơn">➗ Chia theo loại câu</button>
             <button type="button" onclick="hwAiSolve()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-fuchsia-600 text-white font-black text-xs">🔑 AI giải & lập barem</button>
             <button type="button" onclick="hwAddQ()" class="px-2.5 py-1.5 rounded-xl bg-white border font-black text-xs">+ Thêm câu</button>
             <span id="hw-sum" class="ml-auto"></span>
@@ -2245,7 +2260,8 @@ Quy tắc:
           <span class="text-xs font-black text-sky-900">🤖 AI hỗ trợ:</span>
           <label class="text-xs font-bold">Tổng điểm <input id="eb-tot" type="number" min="1" step="0.5" value="${ex&&ptsSum(ex.questions)?ptsSum(ex.questions):10}" oninput="updExSum()" class="w-14 px-1 py-1 rounded-lg border bg-white text-center font-black" /></label>
           <button type="button" onclick="exAiPts(true)" class="btn-3d px-2.5 py-1.5 rounded-xl bg-violet-600 text-white font-black text-xs">⚖️ AI chia điểm</button>
-          <button type="button" onclick="exAiPts(false)" class="btn-3d px-2.5 py-1.5 rounded-xl bg-white border text-sky-900 font-black text-xs">➗ Chia nhanh theo loại câu</button>
+          <button type="button" onclick="exEqualPts()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-emerald-500 text-white font-black text-xs" title="Mọi câu bằng nhau, tổng đúng bằng Tổng điểm">🟰 Chia đều tất cả</button>
+          <button type="button" onclick="exAiPts(false)" class="btn-3d px-2.5 py-1.5 rounded-xl bg-white border text-sky-900 font-black text-xs" title="Câu khó/tự luận nhiều điểm hơn">➗ Chia theo loại câu</button>
           <button type="button" onclick="exAiSolve()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-fuchsia-600 text-white font-black text-xs">🔑 AI giải & điền đáp án/barem</button>
           <label class="inline-flex items-center gap-1 text-[11px] font-bold text-sky-900"><input id="eb-ow" type="checkbox" class="accent-fuchsia-600" /> ghi đè đáp án có sẵn</label>
           <span id="eb-sum" class="ml-auto"></span>
@@ -2388,7 +2404,7 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
             <label class="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 font-black text-xs cursor-pointer">🖼️ Ảnh<input type="file" accept="image/*" multiple class="hidden" onchange="addQImg(${i},this.files);this.value=''" /></label>
             <button type="button" onclick="btnPasteQImg(${i})" class="px-2 py-0.5 rounded-lg bg-sky-100 text-sky-800 font-black text-xs" title="Dán ảnh đang copy trong bộ nhớ tạm">📋 Dán</button>
           </div>
-          <div class="flex items-center gap-2"><label class="text-xs font-bold">Điểm <input type="number" step="0.25" value="${q.points||1}" oninput="updQ(${i},'points',this.value)" class="w-14 px-1 py-0.5 rounded border bg-white text-center font-black" /></label><button type="button" onclick="S.bQs.splice(${i},1);renBQs()" class="text-rose-600 font-black text-xs">🗑️</button></div>
+          <div class="flex items-center gap-2"><label class="text-xs font-bold">Điểm <input type="number" step="any" value="${q.points||1}" oninput="updQ(${i},'points',this.value)" class="w-14 px-1 py-0.5 rounded border bg-white text-center font-black" /></label><button type="button" onclick="S.bQs.splice(${i},1);renBQs()" class="text-rose-600 font-black text-xs">🗑️</button></div>
         </div>
         <div id="qmb_${i}" class="hidden">${mathBar(`qt_${i}`, `qpv_${i}`)}</div>
         <textarea id="qt_${i}" rows="${q.type==="essay"?3:2}" oninput="updQ(${i},'text',this.value)" placeholder="Nội dung câu hỏi (dùng $...$ cho công thức, tập hợp dùng $\\{...\\}$, bấm Ctrl+V để dán ảnh)..." class="w-full p-2 rounded-xl border text-sm font-semibold bg-white">${esc(q.text)}</textarea>
