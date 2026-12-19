@@ -759,8 +759,8 @@ input:focus,textarea:focus,select:focus{border-color:var(--lav)!important;box-sh
     const AI_FALLBACK_MODELS = ["gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
     const sleepMs = ms => new Promise(r => setTimeout(r, ms));
 
-    async function callGemini(prompt, files=[], jsonMode=false, schema=null) {
-      const { key, model } = getAiCfg();
+    async function callGemini(prompt, files=[], jsonMode=false, schema=null, modelOverride="") {
+      const { key, model: baseModel } = getAiCfg(); const model = modelOverride || baseModel;
       if (!key) throw new Error("Chưa nhập Gemini API Key trong tab ⚙️ Cài đặt & AI.");
       const parts = [{ text: prompt }, ...files.map(f => ({ inline_data: { mime_type: f.mime, data: f.b64 } }))];
       const candidates = [model, ...AI_FALLBACK_MODELS.filter(m => m !== model)];
@@ -1862,7 +1862,8 @@ input:focus,textarea:focus,select:focus{border-color:var(--lav)!important;box-sh
       return Array.from({length:n}, (_,i)=> (base + (i < extra ? 1 : 0))/100);
     }
     const WEIGHT_SCHEMA = { type:"ARRAY", items:{ type:"OBJECT", properties:{ n:{type:"NUMBER"}, w:{type:"NUMBER"} }, required:["n","w"] } };
-    const SOLVE_SCHEMA = { type:"ARRAY", items:{ type:"OBJECT", properties:{ n:{type:"NUMBER"}, answer:{type:"STRING"}, solution:{type:"STRING"} }, required:["n","answer","solution"] } };
+    const SOLVE_SCHEMA = { type:"ARRAY", items:{ type:"OBJECT", propertyOrdering:["n","solution","answer"], properties:{ n:{type:"NUMBER"}, solution:{type:"STRING"}, answer:{type:"STRING"} }, required:["n","solution","answer"] } };
+    const BAREM_SCHEMA = { type:"ARRAY", items:{ type:"OBJECT", propertyOrdering:["type","n","answer","solution"], properties:{ type:{type:"STRING",enum:["mc","tf","short","essay"]}, n:{type:"NUMBER"}, answer:{type:"STRING"}, solution:{type:"STRING"} }, required:["type","n","answer","solution"] } };
     async function aiWeights(qs) {
       const list = qs.map((q,i)=>`Câu ${i+1} [${QTYPE_VN[q.type]}]: ${String(q.text||"").slice(0,350)}`).join("\n");
       const rep = await callGemini(`Bạn là giáo viên THCS nhiều kinh nghiệm. Hãy đánh giá "trọng số điểm" từ 1 đến 10 cho từng câu dưới đây dựa trên độ khó, số ý/bước giải và thời gian làm bài (câu nhận biết đơn giản: thấp; câu vận dụng nhiều bước: cao). Trả về JSON mảng [{"n":1,"w":3}, ...] đủ ${qs.length} câu.\n\n${list}`, [], true, WEIGHT_SCHEMA);
@@ -1877,29 +1878,55 @@ input:focus,textarea:focus,select:focus{border-color:var(--lav)!important;box-sh
       const pts = fitTotal(w, total); qs.forEach((q,i)=>{ q.points = pts[i]; });
       return ai;
     }
-    async function solveInto(qs, idxs, imgs, note, stId, apply) {
-      let done = 0; const unsure = [];
-      for (let k = 0; k < idxs.length; k += 10) {
-        const ch = idxs.slice(k, k+10);
-        setBoxSt(stId, "load", `🔑 AI đang giải & lập barem... (${done}/${idxs.length} câu)`);
-        const list = ch.map(i=>{ const q=qs[i];
-          const opts = q.type==="mc" ? "\n"+["A","B","C","D"].map((l,j)=>`${l}. ${q.options?.[j]||""}`).join("\n") : q.type==="tf" ? "\n"+["a","b","c","d"].map((l,j)=>`${l}) ${q.options?.[j]||""}`).join("\n") : "";
-          return `### Câu ${i+1} [${QTYPE_VN[q.type]}] — ${fmtPts(q.points)} điểm\n${q.text}${opts}`; }).join("\n\n");
-        const prompt = `Bạn là giáo viên THCS giỏi, giải thật cẩn thận và kiểm tra lại kết quả. Giải từng câu bên dưới và lập barem chấm. Trả về JSON mảng [{"n":số câu,"answer":"...","solution":"..."}].
+    const solveModel = () => (localStorage.getItem("lhts_gemini_solve_model")||"").trim();
+    const needsFig = q => /hình|đồ thị|biểu đồ|sơ đồ|bảng/i.test((q.text||"")+" "+(q.options||[]).join(" "));
+    function sameAns(q, a, b) {
+      if (q.type==="mc"||q.type==="tf") return normAns(q,a)===normAns(q,b);
+      const toN = x => { const m=x.match(/^(-?\d+)\/(-?\d+)$/); return m ? +m[1]/+m[2] : Number(x); };
+      if (q.type==="short") { const x=normSh(a), y=normSh(b); return x===y || (x!==""&&Number.isFinite(toN(x))&&Number.isFinite(toN(y))&&Math.abs(toN(x)-toN(y))<1e-6); }
+      const f = v => String(v||"").toLowerCase().replace(/\\left|\\right|\\dfrac|\\frac|\\cdot|\$|[\s{}]/g,"").replace(/,/g,".");
+      return f(a)===f(b);
+    }
+    async function solvePass(qs, ch, imgs, note, variant) {
+      const list = ch.map(i=>{ const q=qs[i];
+        const opts = q.type==="mc" ? "\n"+["A","B","C","D"].map((l,j)=>`${l}. ${q.options?.[j]||""}`).join("\n") : q.type==="tf" ? "\n"+["a","b","c","d"].map((l,j)=>`${l}) ${q.options?.[j]||""}`).join("\n") : "";
+        return `### Câu ${i+1} [${QTYPE_VN[q.type]}] — ${fmtPts(q.points)} điểm\n${q.text}${opts}`; }).join("\n\n");
+      const mode = variant===0 ? "" : variant===1 ? "\nĐÂY LÀ LƯỢT KIỂM CHỨNG ĐỘC LẬP: hãy giải lại từ đầu bằng một cách làm KHÁC cách thông thường (nếu được), tính toán chậm và cẩn thận, rồi thay ngược kết quả vào đề để thử lại." : "\nĐÂY LÀ LƯỢT PHÂN XỬ: hai lần giải trước cho kết quả khác nhau, hãy giải thật cẩn thận từng phép tính, kiểm tra lại bằng cách thay ngược.";
+      const prompt = `Bạn là giáo viên THCS giỏi, giải thật cẩn thận. Giải từng câu bên dưới và lập barem chấm. Trả về JSON mảng [{"n":số câu,"solution":"...","answer":"..."}].
+QUAN TRỌNG: viết "solution" (lập luận từng bước, tự kiểm tra lại kết quả) TRƯỚC, sau đó mới chốt "answer" khớp với lập luận.
 Quy tắc:
-- mc: "answer" chỉ là 1 chữ A/B/C/D. tf: "answer" dạng "Đ,S,Đ,S" đúng thứ tự a,b,c,d. short: "answer" là đáp án cuối ngắn gọn (phân số viết 1/2; nhiều đáp án cách nhau dấu ;). essay: "answer" là kết quả cuối ngắn.
-- "solution": mc/tf/short giải thích ngắn 1–3 dòng. essay: lời giải từng bước, mỗi ý ghi điểm thành phần dạng "(0,25đ)", tổng các ý đúng bằng số điểm của câu đó.
-- Công thức viết LaTeX trong $...$; tập hợp dùng \\{ và \\}.
-- Nếu đề thiếu dữ kiện hoặc bạn không chắc chắn, thêm "⚠️ Cần thầy kiểm tra" vào "solution".${note?"\n"+note:""}\n\n${list}`;
-        const arr = safeParseJson(await callGemini(prompt, imgs, true, SOLVE_SCHEMA), true);
-        arr.forEach(r=>{ const i=Math.round(Number(r.n))-1; if(!ch.includes(i)) return;
-          const sol = fixBrokenLatex(String(r.solution??"")); apply(qs[i], { answer:fixBrokenLatex(String(r.answer??"")), solution:sol });
-          if (sol.includes("⚠️")) unsure.push(i+1); done++; });
+- mc: "answer" chỉ là 1 chữ A/B/C/D. tf: "answer" dạng "Đ,S,Đ,S" đúng thứ tự a,b,c,d (xét từng ý riêng). short: "answer" là đáp án cuối ngắn gọn (phân số viết 1/2; nhiều đáp án cách nhau dấu ;). essay: "answer" là kết quả cuối ngắn.
+- "solution": mc/tf/short giải thích ngắn gọn nhưng đủ phép tính chính. essay: lời giải từng bước, mỗi ý ghi điểm thành phần dạng "(0,25đ)", tổng các ý đúng bằng số điểm của câu đó.
+- Công thức viết LaTeX trong $...$; tập hợp dùng \\{ và \\}. Không bịa dữ kiện không có trong đề.
+- Nếu đề thiếu dữ kiện, cần xem hình mà chưa có hình, hoặc bạn không chắc chắn, thêm "⚠️ Cần thầy kiểm tra" vào "solution".${mode}${note?"\n"+note:""}\n\n${list}`;
+      const arr = safeParseJson(await callGemini(prompt, imgs, true, SOLVE_SCHEMA, solveModel()), true), out = {};
+      arr.forEach(r=>{ const i=Math.round(Number(r.n))-1; if (ch.includes(i)) out[i] = { answer:fixBrokenLatex(String(r.answer??"")), solution:fixBrokenLatex(String(r.solution??"")) }; });
+      return out;
+    }
+    async function solveInto(qs, idxs, imgs, note, stId, apply, opts={}) {
+      const deep = !!opts.deep, size = deep ? 5 : 10; let done = 0; const unsure = [], noImg = [];
+      for (let k = 0; k < idxs.length; k += size) {
+        const ch = idxs.slice(k, k+size), tag = `(${done}/${idxs.length} câu)`;
+        setBoxSt(stId, "load", `🔑 AI đang giải & lập barem${deep?" (lượt 1/2)":""}... ${tag}`);
+        const A = await solvePass(qs, ch, imgs, note, 0);
+        let B = {}; if (deep) { setBoxSt(stId, "load", `🎯 AI đang kiểm chứng độc lập (lượt 2/2)... ${tag}`); B = await solvePass(qs, ch, imgs, note, 1); }
+        const diff = deep ? ch.filter(i=>A[i]&&B[i]&&!sameAns(qs[i],A[i].answer,B[i].answer)) : [];
+        let C = {}; if (diff.length) { setBoxSt(stId, "load", `⚖️ ${diff.length} câu hai lượt giải khác nhau — AI đang phân xử... ${tag}`); C = await solvePass(qs, diff, imgs, note, 2); }
+        for (const i of ch) {
+          let r = A[i] || B[i]; if (!r) continue; let flag = (r.solution||"").includes("⚠️");
+          if (deep && A[i] && B[i] && !sameAns(qs[i],A[i].answer,B[i].answer)) {
+            const c = C[i];
+            if (c && sameAns(qs[i],c.answer,A[i].answer)) r = A[i];
+            else if (c && sameAns(qs[i],c.answer,B[i].answer)) r = B[i];
+            else { r = { ...A[i], solution:(A[i].solution+"\n⚠️ Các lượt giải cho kết quả khác nhau — cần thầy kiểm tra.").trim() }; flag = true; }
+          } else if (deep && !(A[i] && B[i])) flag = true;
+          apply(qs[i], r); if (flag) unsure.push(i+1); if (opts.needImg?.(qs[i]) && needsFig(qs[i])) noImg.push(i+1); done++;
+        }
       }
-      return { done, unsure };
+      return { done, unsure, noImg };
     }
     const normAns = (q, a) => q.type==="mc" ? (String(a).toUpperCase().match(/[A-D]/)?.[0] || q.answer || "") : q.type==="tf" ? (normTf(a) || q.answer || "") : q.type==="short" ? fmtShort(a) : String(a).trim();
-    const solveMsg = (r, total) => `✅ AI đã giải & lập barem ${r.done}/${total} câu.${r.unsure.length?` ⚠️ Câu ${r.unsure.join(", ")} AI chưa chắc chắn — thầy kiểm tra lại.`:""} Thầy nên đọc lại đáp án trước khi giao.`;
+    const solveMsg = (r, total) => `✅ AI đã giải & lập barem ${r.done}/${total} câu.${r.unsure.length?` ⚠️ Câu ${r.unsure.join(", ")}: AI chưa chắc chắn (các lượt giải khác nhau hoặc tự đánh dấu) — thầy kiểm tra lại.`:""}${r.noImg?.length?` 🖼️ Câu ${r.noImg.join(", ")} có nhắc hình/bảng nhưng chưa có ảnh — AI dễ sai, hãy thêm ảnh rồi giải lại.`:""} Đáp án AI chỉ để tham khảo, thầy nên đọc lại trước khi giao.`;
 
     // ---------- ĐỀ THI ----------
     const exTot = () => Math.max(1, +($("eb-tot")?.value) || 10);
@@ -1918,8 +1945,8 @@ Quy tắc:
       try {
         const imgs = [], notes = [];
         for (const i of idx) for (const u of (S.bQs[i].images||[])) if (imgs.length<4) { const b=await imgToB64(u); if(b){ imgs.push(b); notes.push(`Ảnh ${imgs.length} là hình của Câu ${i+1}.`); } }
-        const r = await solveInto(S.bQs, idx, imgs, notes.join(" "), "eb-ai-st", (q,x)=>{ q.answer = q.type==="essay" ? ((x.answer?`Đáp số: ${x.answer}\n`:"")+x.solution).trim() : normAns(q, x.answer); });
-        renBQs(); setBoxSt("eb-ai-st", r.unsure.length?"warn":"ok", solveMsg(r, idx.length));
+        const r = await solveInto(S.bQs, idx, imgs, notes.join(" "), "eb-ai-st", (q,x)=>{ q.answer = q.type==="essay" ? ((x.answer?`Đáp số: ${x.answer}\n`:"")+x.solution).trim() : normAns(q, x.answer); }, { deep:$("eb-deep")?.checked!==false, needImg:q=>!(q.images||[]).length });
+        renBQs(); setBoxSt("eb-ai-st", (r.unsure.length||r.noImg.length)?"warn":"ok", solveMsg(r, idx.length));
       } catch (e) { setBoxSt("eb-ai-st","err",`❌ ${esc(e.message)}`); }
     };
 
@@ -1983,8 +2010,8 @@ Quy tắc:
       if (!S.hwQs.length) return toast("Chưa có câu nào — bấm ✂️ Tự tách câu trước!","warn");
       try {
         const idx = S.hwQs.map((_,i)=>i), imgs = await hwImgs();
-        const r = await solveInto(S.hwQs, idx, imgs, imgs.length?"Có kèm ảnh đề/hình vẽ của bài tập.":"", "hw-ai-st", (q,x)=>{ q.answer = normAns(q,x.answer); q.solution = x.solution; });
-        renHwQs(); syncHwKey(true); setBoxSt("hw-ai-st", r.unsure.length?"warn":"ok", solveMsg(r, idx.length));
+        const r = await solveInto(S.hwQs, idx, imgs, imgs.length?"Có kèm ảnh đề/hình vẽ của bài tập.":"", "hw-ai-st", (q,x)=>{ q.answer = normAns(q,x.answer); q.solution = x.solution; }, { deep:$("hw-deep")?.checked!==false, needImg:()=>!S.hwFormImgs.length });
+        renHwQs(); syncHwKey(true); setBoxSt("hw-ai-st", (r.unsure.length||r.noImg.length)?"warn":"ok", solveMsg(r, idx.length));
       } catch (e) { setBoxSt("hw-ai-st","err",`❌ ${esc(e.message)}`); }
     };
     window.hwAiAll = async () => {
@@ -2000,9 +2027,9 @@ Quy tắc:
         S.hwQs = qs.map(q=>({ ...q, images:[], solution:"" })); renHwQs();
         setBoxSt("hw-ai-st","load",`✨ Bước 2/3: AI chia ${fmtPts(hwTotal())} điểm cho ${qs.length} câu...`);
         const ai = await applyPoints(S.hwQs, hwTotal(), true); renHwQs();
-        const imgs = await hwImgs(), r = await solveInto(S.hwQs, S.hwQs.map((_,i)=>i), imgs, imgs.length?"Có kèm ảnh đề/hình vẽ của bài tập.":"", "hw-ai-st", (q,x)=>{ q.answer = normAns(q,x.answer); q.solution = x.solution; });
+        const imgs = await hwImgs(), r = await solveInto(S.hwQs, S.hwQs.map((_,i)=>i), imgs, imgs.length?"Có kèm ảnh đề/hình vẽ của bài tập.":"", "hw-ai-st", (q,x)=>{ q.answer = normAns(q,x.answer); q.solution = x.solution; }, { deep:$("hw-deep")?.checked!==false, needImg:()=>!S.hwFormImgs.length });
         renHwQs(); syncHwKey(true);
-        setBoxSt("hw-ai-st", r.unsure.length||!ai?"warn":"ok", `✅ Xong: ${S.hwQs.length} câu • ${fmtPts(hwTotal())} điểm${ai?"":" (chia theo loại câu)"} • đã lập đáp án & barem. ${r.unsure.length?`⚠️ Câu ${r.unsure.join(", ")} cần thầy kiểm tra. `:""}Thầy đọc lại rồi bấm Lưu.`);
+        setBoxSt("hw-ai-st", r.unsure.length||r.noImg.length||!ai?"warn":"ok", `✅ Xong: ${S.hwQs.length} câu • ${fmtPts(hwTotal())} điểm${ai?"":" (chia theo loại câu)"} • đã lập đáp án & barem. ${r.unsure.length?`⚠️ Câu ${r.unsure.join(", ")} cần thầy kiểm tra. `:""}Thầy đọc lại rồi bấm Lưu.`);
       } catch (e) { setBoxSt("hw-ai-st","err",`❌ ${esc(e.message)}`); }
     };
 
@@ -2043,6 +2070,7 @@ Quy tắc:
             <button type="button" onclick="hwEqualPts()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-emerald-500 text-white font-black text-xs" title="Mọi câu bằng nhau, tổng đúng bằng Tổng điểm">🟰 Chia đều tất cả</button>
             <button type="button" onclick="hwEvenPts()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-white border text-sky-900 font-black text-xs" title="Câu khó/tự luận nhiều điểm hơn">➗ Chia theo loại câu</button>
             <button type="button" onclick="hwAiSolve()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-fuchsia-600 text-white font-black text-xs">🔑 AI giải & lập barem</button>
+            <label class="inline-flex items-center gap-1 text-[11px] font-bold text-sky-900" title="Giải 2–3 lượt độc lập rồi đối chiếu; câu nào lệch sẽ bị đánh dấu ⚠️"><input id="hw-deep" type="checkbox" checked class="accent-fuchsia-600" /> 🎯 Giải kỹ (kiểm chứng)</label>
             <button type="button" onclick="hwAddQ()" class="px-2.5 py-1.5 rounded-xl bg-white border font-black text-xs">+ Thêm câu</button>
             <span id="hw-sum" class="ml-auto"></span>
           </div>
@@ -2103,8 +2131,17 @@ Quy tắc:
     window.impHwBaremAi = async fs => {
       if (!fs?.length) return;
       setBoxSt("hw-ai-st","load","🤖 AI đang đọc Barem...");
-      try { const r=await callGemini("Trích xuất đáp án & biểu điểm chi tiết bằng tiếng Việt, công thức đặt trong $...$.", await prepAiFiles(fs), false); $("hw-k").value=fixBrokenLatex(r.trim()); setBoxSt("hw-ai-st","ok","✅ AI đã đọc xong Barem!"); }
-      catch(e){ setBoxSt("hw-ai-st","err","❌ "+esc(e.message)); }
+      try {
+        const files = await prepAiFiles(fs);
+        if (!S.hwQs.length && $("hw-d").value.trim()) hwSplitLocal(true);
+        if (S.hwQs.length) {
+          const r = await readBaremInto(S.hwQs, files, (q,x)=>{ q.answer = normAns(q,x.answer); q.solution = x.solution; });
+          renHwQs(); syncHwKey(true); setBoxSt("hw-ai-st", r.matched&&!r.missing.length?"ok":r.matched?"warn":"err", baremMsg(r));
+        } else {
+          const r = await callGemini("Trích xuất đáp án & biểu điểm chi tiết bằng tiếng Việt, công thức đặt trong $...$.", files, false); $("hw-k").value = fixBrokenLatex(r.trim()); S.hwKManual = true;
+          setBoxSt("hw-ai-st","ok","✅ AI đã đọc xong Barem! (Đề chưa tách câu nên barem được dán vào ô Barem. Bấm ✂️ Tự tách câu để gắn đáp án theo từng câu.)");
+        }
+      } catch(e){ setBoxSt("hw-ai-st","err","❌ "+esc(e.message)); }
     };
     window.aiGenHwBarem = async () => {
       const desc = $("hw-d").value.trim(); if (!desc && !S.hwFormImgs.length) return toast("Nhập đề hoặc thêm ảnh đề trước!","warn");
@@ -2264,6 +2301,7 @@ Quy tắc:
           <button type="button" onclick="exAiPts(false)" class="btn-3d px-2.5 py-1.5 rounded-xl bg-white border text-sky-900 font-black text-xs" title="Câu khó/tự luận nhiều điểm hơn">➗ Chia theo loại câu</button>
           <button type="button" onclick="exAiSolve()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-fuchsia-600 text-white font-black text-xs">🔑 AI giải & điền đáp án/barem</button>
           <label class="inline-flex items-center gap-1 text-[11px] font-bold text-sky-900"><input id="eb-ow" type="checkbox" class="accent-fuchsia-600" /> ghi đè đáp án có sẵn</label>
+          <label class="inline-flex items-center gap-1 text-[11px] font-bold text-sky-900" title="Giải 2–3 lượt độc lập rồi đối chiếu; câu nào lệch sẽ bị đánh dấu ⚠️"><input id="eb-deep" type="checkbox" checked class="accent-fuchsia-600" /> 🎯 Giải kỹ (kiểm chứng)</label>
           <span id="eb-sum" class="ml-auto"></span>
         </div>
         <div class="text-[11px] font-bold text-slate-500">💡 Mẹo chèn hình vẽ: chụp ảnh bằng <b>Win + Shift + S</b> (hoặc Copy ảnh), rồi bấm vào khung câu hỏi nhấn <b>Ctrl + V</b> hoặc bấm nút <b>📋 Dán</b>.</div>
@@ -2340,21 +2378,29 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
       } catch (e) { setBoxSt("eb-ai-st","err",`❌ Lỗi nhập đề AI: ${esc(e.message)}`); }
     };
 
+    async function readBaremInto(qs, files, apply) {
+      const cnt = { mc:0, tf:0, short:0, essay:0 }, label = qs.map(q=>`${q.type}#${++cnt[q.type]}`);
+      const list = qs.map((q,i)=>`[${label[i]}] ${String(q.text||"").replace(/\s+/g," ").slice(0,160)}`).join("\n");
+      const prompt = `Tài liệu đính kèm là ĐÁP ÁN / BAREM của đề. Hãy chép đáp án và hướng dẫn chấm cho từng câu trong danh sách bên dưới.
+LƯU Ý: barem thường đánh số lại từ Câu 1 trong mỗi phần (Phần I trắc nghiệm, Phần II đúng/sai, Phần III trả lời ngắn, Phần IV tự luận), nên KHÔNG khớp theo số câu toàn đề. Hãy khớp theo (loại câu + thứ tự trong loại) và đối chiếu với nội dung câu hỏi. Đáp án có thể ở dạng bảng (Câu | Đáp án) hoặc một dãy chữ cái.
+Trả về JSON mảng [{"type":"mc|tf|short|essay","n":thứ tự trong loại,"answer":"...","solution":"..."}], với type và n đúng theo nhãn đã cho (VD nhãn mc#3 → type "mc", n 3).
+- mc: answer là 1 chữ A/B/C/D. tf: "Đ,S,Đ,S" theo thứ tự a,b,c,d. short: đáp án cuối (phân số viết 1/2; nhiều đáp án cách nhau ;). essay: answer là kết quả cuối, solution chép ĐẦY ĐỦ hướng dẫn chấm và điểm từng ý (LaTeX trong $...$).
+- Chỉ chép nội dung có trong tài liệu, KHÔNG tự giải. Câu nào không có trong tài liệu thì bỏ qua.
+Danh sách câu hỏi:
+${list}`;
+      const arr = safeParseJson(await callGemini(prompt, files, true, BAREM_SCHEMA), true), seen = new Set();
+      arr.forEach(r=>{ const idxs = qs.map((q,i)=>i).filter(i=>qs[i].type===r.type), i = idxs[Math.round(+r.n)-1]; if (i==null) return;
+        apply(qs[i], { answer:fixBrokenLatex(String(r.answer??"")), solution:fixBrokenLatex(String(r.solution??"")) }); seen.add(i); });
+      return { matched:seen.size, total:qs.length, missing:qs.map((_,i)=>i+1).filter(n=>!seen.has(n-1)) };
+    }
+    const baremMsg = r => r.matched ? `✅ AI đã đọc barem và khớp ${r.matched}/${r.total} câu.${r.missing.length?` ⚠️ Chưa thấy đáp án cho câu ${r.missing.slice(0,20).join(", ")}${r.missing.length>20?"…":""} — thầy kiểm tra hoặc bổ sung.`:""}` : "❌ AI không khớp được câu nào. Hãy kiểm tra file barem có đúng đề này không, hoặc thử tải từng 1–2 trang.";
     window.impBarAi = async fs => {
       if (!fs?.length) return;
       if (!S.bQs.length) return toast("Tải Đề lên trước khi quét Barem!","warn");
       setBoxSt("eb-ai-st","load",`🤖 AI đang đọc Barem từ ${fs.length} tệp Ảnh/PDF...`);
       try {
-        const files = await prepAiFiles(fs);
-        const list = S.bQs.map((q,i)=>`Câu ${i+1} (${q.type}): ${q.text.slice(0,80)}`).join("\n");
-        const rep = await callGemini(`Đọc đáp án/barem trong tài liệu đính kèm và khớp với danh sách câu hỏi sau:\n${list}\n\nTrả về 1 JSON object có key là số câu ("1","2",...) và value là đáp án (mc: "A"-"D", tf: "Đ,S,Đ,S", short: đáp án ngắn, essay: hướng dẫn giải dùng $...$).`, files, true);
-        const obj = safeParseJson(rep, false); let c = 0;
-        Object.entries(obj || {}).forEach(([k,v])=>{
-          const q=S.bQs[Number(k)-1]; if(!q||v==null) return;
-          const cv = fixBrokenLatex(String(v));
-          q.answer = q.type==="mc"?(cv.toUpperCase().match(/[A-D]/)?.[0]||q.answer):q.type==="tf"?(normTf(cv)||cv):q.type==="short"?fmtShort(cv):cv; c++;
-        });
-        renBQs(); setBoxSt("eb-ai-st","ok",`✅ AI đã khớp thành công ${c} đáp án từ Barem!`);
+        const r = await readBaremInto(S.bQs, await prepAiFiles(fs), (q,x)=>{ q.answer = q.type==="essay" ? ((x.answer?`Đáp số: ${x.answer}\n`:"")+x.solution).trim() : normAns(q, x.answer); });
+        renBQs(); setBoxSt("eb-ai-st", r.matched&&!r.missing.length?"ok":r.matched?"warn":"err", baremMsg(r));
       } catch (e) { setBoxSt("eb-ai-st","err",`❌ Lỗi AI đọc Barem: ${esc(e.message)}`); }
     };
 
@@ -2620,6 +2666,7 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
         <div class="card p-5 space-y-2.5"><h3 class="font-black text-indigo-900">🤖 Cấu hình AI riêng (chỉ lưu máy thầy)</h3>
           <input id="ai-k" type="password" value="${esc(ai.key)}" placeholder="Gemini API Key (AIza...)" class="w-full px-3 py-2 rounded-xl border-2 border-indigo-200 font-bold text-sm" />
           <input id="ai-m" value="${esc(ai.model)}" placeholder="gemini-4-hydrogen" class="w-full px-3 py-2 rounded-xl border-2 border-indigo-200 font-bold text-sm" />
+          <input id="ai-sm" value="${esc(localStorage.getItem("lhts_gemini_solve_model")||"")}" placeholder="Model riêng để GIẢI TOÁN/lập barem (tùy chọn, nên chọn model mạnh nhất, VD: gemini-2.5-pro)" class="w-full px-3 py-2 rounded-xl border-2 border-fuchsia-200 font-bold text-sm" />
           <div class="flex flex-wrap items-center gap-1 text-[11px] font-bold text-slate-500">
             <span>Chọn nhanh:</span>
             ${["gemini-4-hydrogen","gemini-2.5-flash","gemini-2.5-flash-lite"].map(m=>`<button type="button" onclick="$('ai-m').value='${m}';saveAi()" class="px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200">${m}</button>`).join("")}
@@ -2660,7 +2707,7 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
         setBoxSt("cld-test-st", "ok", `✅ Kết nối Cloudinary thành công! <a href="${esc(url)}" target="_blank" class="underline">Mở ảnh test ↗</a>`);
       } catch (e) { setBoxSt("cld-test-st", "err", `❌ ${esc(e.message)}`); }
     };
-    window.saveAi = () => { localStorage.setItem("lhts_gemini_key",$("ai-k").value.trim()); localStorage.setItem("lhts_gemini_model",$("ai-m").value.trim()||"gemini-4-hydrogen"); toast("Đã lưu cấu hình AI!","success"); };
+    window.saveAi = () => { localStorage.setItem("lhts_gemini_key",$("ai-k").value.trim()); localStorage.setItem("lhts_gemini_model",$("ai-m").value.trim()||"gemini-4-hydrogen"); localStorage.setItem("lhts_gemini_solve_model",($("ai-sm")?.value||"").trim()); toast("Đã lưu cấu hình AI!","success"); };
     window.testAiConn = async () => {
       saveAi();
       const chosen = getAiCfg().model;
