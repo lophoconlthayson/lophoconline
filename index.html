@@ -1677,7 +1677,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--lav)!important;box-sh
         : "";
       openModal(`📝 Nộp bài: ${esc(hw.title)}`, `<div class="space-y-3">
         ${limNotice}
-        <div class="p-3 rounded-xl bg-violet-50 border text-sm whitespace-pre-wrap">${esc(hw.desc||"")}</div>
+        <div class="p-3 rounded-xl bg-violet-50 border text-sm whitespace-pre-wrap">${esc(hw.desc||"")}</div>${(hw.questions||[]).length?`<div class="p-2 rounded-xl bg-sky-50 border border-sky-200 text-xs font-bold text-sky-900">📊 Thang điểm (${fmtPts(hw.totalPoints||10)}đ): ${hw.questions.map((q,i)=>`Câu ${i+1}: ${fmtPts(q.points)}đ`).join(" • ")}</div>`:""}
         ${(hw.attachments||[]).length?`<div class="flex flex-wrap gap-2">${hw.attachments.map(s=>`<img src="${s}" onclick="zoomImg(this.src)" class="max-h-40 rounded-xl border cursor-zoom-in" />`).join("")}</div>`:""}
         <div><label class="block text-xs font-black text-violet-900 mb-1">1️⃣ Gõ câu trả lời (không bắt buộc chụp ảnh):</label>${mathBar("hw-st-t","hw-st-p")}<textarea id="hw-st-t" rows="4" oninput="updMathPv('hw-st-t','hw-st-p')" class="w-full p-2.5 rounded-xl border-2 border-purple-200 text-sm">${esc(ex?.textAnswer||"")}</textarea><div id="hw-st-p" class="mt-1 p-2 rounded-xl bg-slate-50 border text-sm min-h-[30px]"></div></div>
         <div><label class="block text-xs font-black text-violet-900 mb-1">2️⃣ Đính kèm ảnh vở (Tùy chọn — hỗ trợ Ctrl+V):</label>
@@ -1838,10 +1838,165 @@ input:focus,textarea:focus,select:focus{border-color:var(--lav)!important;box-sh
         }).join("") : `<div class="card p-8 text-center font-bold text-slate-500">Chưa có bài tập nào.</div>`}</div>`;
     }
 
+    // ===== TÁCH CÂU • CHIA ĐIỂM • GIẢI & LẬP BAREM BẰNG AI (dùng chung Bài tập + Đề thi) =====
+    const QTYPE_VN = { mc:"Trắc nghiệm", tf:"Đúng/Sai", short:"Trả lời ngắn", essay:"Tự luận" };
+    const fmtPts = n => String(+Number(n||0).toFixed(2)).replace(".",",");
+    function ptsSum(qs) { return +(qs||[]).reduce((a,q)=>a+(Number(q.points)||0),0).toFixed(2); }
+    const localW = q => ({ mc:1, tf:2, short:1.5, essay:3 }[q.type] || 1);
+    function fitTotal(raw, total) {
+      const n = raw.length; if (!n) return [];
+      const step = n*0.25 <= total ? 0.25 : 0.05, s0 = raw.reduce((a,b)=>a+b,0) || n;
+      const out = raw.map(x => Math.max(step, Math.round(total*x/s0/step)*step));
+      const order = out.map((_,i)=>i).sort((a,b)=>raw[b]-raw[a]);
+      let diff = +(total - out.reduce((a,b)=>a+b,0)).toFixed(4), guard = 0;
+      while (Math.abs(diff) >= step/2 && guard++ < 1000) {
+        const dir = diff > 0 ? 1 : -1; let moved = false;
+        const cand = out.map((_,i)=>i).filter(i => dir > 0 || out[i]-step >= step-1e-9).sort((a,b)=> dir > 0 ? (out[a]/raw[a] - out[b]/raw[b]) : (out[b]/raw[b] - out[a]/raw[a]));
+        if (cand.length) { const i = cand[0]; out[i] += dir*step; diff = +(diff - dir*step).toFixed(4); moved = true; }
+        if (!moved) break;
+      }
+      return out.map(v => +v.toFixed(2));
+    }
+    const WEIGHT_SCHEMA = { type:"ARRAY", items:{ type:"OBJECT", properties:{ n:{type:"NUMBER"}, w:{type:"NUMBER"} }, required:["n","w"] } };
+    const SOLVE_SCHEMA = { type:"ARRAY", items:{ type:"OBJECT", properties:{ n:{type:"NUMBER"}, answer:{type:"STRING"}, solution:{type:"STRING"} }, required:["n","answer","solution"] } };
+    async function aiWeights(qs) {
+      const list = qs.map((q,i)=>`Câu ${i+1} [${QTYPE_VN[q.type]}]: ${String(q.text||"").slice(0,350)}`).join("\n");
+      const rep = await callGemini(`Bạn là giáo viên THCS nhiều kinh nghiệm. Hãy đánh giá "trọng số điểm" từ 1 đến 10 cho từng câu dưới đây dựa trên độ khó, số ý/bước giải và thời gian làm bài (câu nhận biết đơn giản: thấp; câu vận dụng nhiều bước: cao). Trả về JSON mảng [{"n":1,"w":3}, ...] đủ ${qs.length} câu.\n\n${list}`, [], true, WEIGHT_SCHEMA);
+      const w = qs.map(()=>0); safeParseJson(rep,true).forEach(r=>{ const i=Math.round(+r.n)-1; if(i>=0&&i<qs.length&&+r.w>0) w[i]=+r.w; });
+      if (w.some(x=>!x)) throw new Error("AI trả thiếu trọng số");
+      return w;
+    }
+    async function applyPoints(qs, total, useAi) {
+      let w = null, ai = false;
+      if (useAi) { try { w = await aiWeights(qs); ai = true; } catch(e) { w = null; } }
+      if (!w) w = qs.map(localW);
+      const pts = fitTotal(w, total); qs.forEach((q,i)=>{ q.points = pts[i]; });
+      return ai;
+    }
+    async function solveInto(qs, idxs, imgs, note, stId, apply) {
+      let done = 0; const unsure = [];
+      for (let k = 0; k < idxs.length; k += 10) {
+        const ch = idxs.slice(k, k+10);
+        setBoxSt(stId, "load", `🔑 AI đang giải & lập barem... (${done}/${idxs.length} câu)`);
+        const list = ch.map(i=>{ const q=qs[i];
+          const opts = q.type==="mc" ? "\n"+["A","B","C","D"].map((l,j)=>`${l}. ${q.options?.[j]||""}`).join("\n") : q.type==="tf" ? "\n"+["a","b","c","d"].map((l,j)=>`${l}) ${q.options?.[j]||""}`).join("\n") : "";
+          return `### Câu ${i+1} [${QTYPE_VN[q.type]}] — ${fmtPts(q.points)} điểm\n${q.text}${opts}`; }).join("\n\n");
+        const prompt = `Bạn là giáo viên THCS giỏi, giải thật cẩn thận và kiểm tra lại kết quả. Giải từng câu bên dưới và lập barem chấm. Trả về JSON mảng [{"n":số câu,"answer":"...","solution":"..."}].
+Quy tắc:
+- mc: "answer" chỉ là 1 chữ A/B/C/D. tf: "answer" dạng "Đ,S,Đ,S" đúng thứ tự a,b,c,d. short: "answer" là đáp án cuối ngắn gọn (phân số viết 1/2; nhiều đáp án cách nhau dấu ;). essay: "answer" là kết quả cuối ngắn.
+- "solution": mc/tf/short giải thích ngắn 1–3 dòng. essay: lời giải từng bước, mỗi ý ghi điểm thành phần dạng "(0,25đ)", tổng các ý đúng bằng số điểm của câu đó.
+- Công thức viết LaTeX trong $...$; tập hợp dùng \\{ và \\}.
+- Nếu đề thiếu dữ kiện hoặc bạn không chắc chắn, thêm "⚠️ Cần thầy kiểm tra" vào "solution".${note?"\n"+note:""}\n\n${list}`;
+        const arr = safeParseJson(await callGemini(prompt, imgs, true, SOLVE_SCHEMA), true);
+        arr.forEach(r=>{ const i=Math.round(Number(r.n))-1; if(!ch.includes(i)) return;
+          const sol = fixBrokenLatex(String(r.solution??"")); apply(qs[i], { answer:fixBrokenLatex(String(r.answer??"")), solution:sol });
+          if (sol.includes("⚠️")) unsure.push(i+1); done++; });
+      }
+      return { done, unsure };
+    }
+    const normAns = (q, a) => q.type==="mc" ? (String(a).toUpperCase().match(/[A-D]/)?.[0] || q.answer || "") : q.type==="tf" ? (normTf(a) || q.answer || "") : q.type==="short" ? fmtShort(a) : String(a).trim();
+    const solveMsg = (r, total) => `✅ AI đã giải & lập barem ${r.done}/${total} câu.${r.unsure.length?` ⚠️ Câu ${r.unsure.join(", ")} AI chưa chắc chắn — thầy kiểm tra lại.`:""} Thầy nên đọc lại đáp án trước khi giao.`;
+
+    // ---------- ĐỀ THI ----------
+    const exTot = () => Math.max(1, +($("eb-tot")?.value) || 10);
+    window.updExSum = () => { const e=$("eb-sum"); if(!e) return; const sum=ptsSum(S.bQs), tot=exTot(); e.textContent=`Tổng: ${fmtPts(sum)} / ${fmtPts(tot)} điểm`; e.className="ml-auto text-xs font-black "+(Math.abs(sum-tot)<0.01?"text-emerald-700":"text-rose-600"); };
+    window.exAiPts = async (useAi=true) => {
+      if (!S.bQs.length) return toast("Chưa có câu hỏi nào!","warn");
+      const tot = exTot(); if (useAi) setBoxSt("eb-ai-st","load","⚖️ AI đang chia điểm theo độ khó...");
+      const ai = await applyPoints(S.bQs, tot, useAi); renBQs();
+      const hasBar = S.bQs.some(q=>q.type==="essay" && q.answer);
+      setBoxSt("eb-ai-st", ai||!useAi ? "ok":"warn", (ai ? `✅ AI đã chia ${fmtPts(tot)} điểm cho ${S.bQs.length} câu theo độ khó.` : useAi ? `⚠️ AI chưa phản hồi nên chia theo loại câu (${fmtPts(tot)} điểm).` : `✅ Đã chia ${fmtPts(tot)} điểm theo loại câu.`) + (hasBar?" Barem tự luận có điểm thành phần cũ — bấm 🔑 AI giải (tích ghi đè) để khớp lại.":"") + " Thầy có thể sửa từng câu.");
+    };
+    window.exAiSolve = async () => {
+      if (!S.bQs.length) return toast("Chưa có câu hỏi nào!","warn");
+      const ow = $("eb-ow")?.checked, idx = S.bQs.map((_,i)=>i).filter(i=>ow || !String(S.bQs[i].answer||"").trim());
+      if (!idx.length) return toast("Mọi câu đã có đáp án (tích 'ghi đè' nếu muốn AI làm lại).","warn");
+      try {
+        const imgs = [], notes = [];
+        for (const i of idx) for (const u of (S.bQs[i].images||[])) if (imgs.length<4) { const b=await imgToB64(u); if(b){ imgs.push(b); notes.push(`Ảnh ${imgs.length} là hình của Câu ${i+1}.`); } }
+        const r = await solveInto(S.bQs, idx, imgs, notes.join(" "), "eb-ai-st", (q,x)=>{ q.answer = q.type==="essay" ? ((x.answer?`Đáp số: ${x.answer}\n`:"")+x.solution).trim() : normAns(q, x.answer); });
+        renBQs(); setBoxSt("eb-ai-st", r.unsure.length?"warn":"ok", solveMsg(r, idx.length));
+      } catch (e) { setBoxSt("eb-ai-st","err",`❌ ${esc(e.message)}`); }
+    };
+
+    // ---------- BÀI TẬP ----------
+    const hwTotal = () => Math.max(1, +($("hw-tot")?.value) || 10);
+    function compileKey(qs, total) {
+      return `Thang điểm: ${fmtPts(ptsSum(qs))}/${fmtPts(total)}\n\n` + qs.map((q,i)=>{ const a=String(q.answer||"").trim(), so=String(q.solution||"").trim(); return `Câu ${i+1} (${fmtPts(q.points)}đ)${a?` — Đáp án: ${a}`:""}${so?`\n${so}`:""}`; }).join("\n\n");
+    }
+    window.syncHwKey = (force=false) => { if (!S.hwQs.length || !$("hw-k")) return; if (force) S.hwKManual = false; if (!S.hwKManual) $("hw-k").value = compileKey(S.hwQs, hwTotal()); };
+    window.updHwSum = () => { const e=$("hw-sum"); if(!e) return; const sum=ptsSum(S.hwQs), tot=hwTotal(); e.textContent=`Tổng: ${fmtPts(sum)} / ${fmtPts(tot)} điểm`; e.className="text-xs font-black "+(Math.abs(sum-tot)<0.01?"text-emerald-700":"text-rose-600"); };
+    window.renHwQs = () => {
+      const b = $("hw-ql"); if (!b) return;
+      b.innerHTML = S.hwQs.length ? S.hwQs.map((q,i)=>`<div class="p-2.5 rounded-2xl bg-white border-2 border-sky-100 space-y-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5"><span class="font-black text-xs text-sky-800">Câu ${i+1}</span>
+            <select onchange="updHwQ(${i},'type',this.value)" class="px-2 py-0.5 rounded-lg border bg-white text-xs font-black">${Object.entries(QTYPE_VN).map(([v,t])=>`<option value="${v}" ${q.type===v?"selected":""}>${t}</option>`).join("")}</select></div>
+          <div class="flex items-center gap-2"><label class="text-xs font-bold">Điểm <input type="number" step="0.25" min="0" value="${q.points}" oninput="updHwQ(${i},'points',this.value)" class="w-16 px-1 py-0.5 rounded border bg-white text-center font-black" /></label>
+            <button type="button" onclick="S.hwQs.splice(${i},1);renHwQs();syncHwKey()" class="text-rose-600 font-black text-xs">🗑️</button></div>
+        </div>
+        <textarea rows="3" oninput="updHwQ(${i},'text',this.value)" class="w-full p-2 rounded-xl border text-sm font-semibold bg-white">${esc(q.text||"")}</textarea>
+        ${(q.options||[]).some(Boolean)?`<div class="text-[11px] text-slate-500 font-bold">${q.options.map((o,k)=>o?`${(q.type==="tf"?"abcd":"ABCD")[k]}${q.type==="tf"?")":"."} ${esc(o)}`:"").filter(Boolean).join(" • ")}</div>`:""}
+        <div class="grid sm:grid-cols-3 gap-1.5">
+          <input value="${esc(q.answer||"")}" oninput="updHwQ(${i},'answer',this.value)" placeholder="🔑 Đáp án" class="px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50/50 text-xs font-bold" />
+          <textarea rows="2" oninput="updHwQ(${i},'solution',this.value)" placeholder="💡 Lời giải & barem điểm từng ý" class="sm:col-span-2 p-1.5 rounded-lg border border-amber-200 bg-amber-50/50 text-xs">${esc(q.solution||"")}</textarea>
+        </div></div>`).join("") : `<div class="p-4 text-center rounded-2xl bg-white/70 border-2 border-dashed text-xs font-bold text-slate-400">Chưa tách câu. Nhập đề rồi bấm ✂️ Tự tách câu hoặc ✨ AI làm tất cả.</div>`;
+      updHwSum();
+    };
+    window.updHwQ = (i,k,v) => {
+      const q = S.hwQs[i]; if (!q) return; q[k] = k==="points" ? (+v||0) : v;
+      if (k==="type") { if ((v==="mc"||v==="tf") && !(q.options||[]).length) q.options=["","","",""]; renHwQs(); }
+      if (k==="points") updHwSum(); syncHwKey();
+    };
+    window.hwAddQ = () => { S.hwQs.push({ id:uid("q"), type:"essay", text:"", options:[], images:[], answer:"", solution:"", points:1 }); renHwQs(); };
+    window.hwSplitLocal = (quiet=false) => {
+      const p = parseExamText($("hw-d").value, []);
+      if (!p.length) { if (!quiet) toast("Chưa thấy 'Câu 1:' / 'Bài 1:' trong đề — bấm ✨ AI làm tất cả để AI tự tách.","warn"); return 0; }
+      const pts = fitTotal(p.map(localW), hwTotal());
+      S.hwQs = p.map((q,i)=>({ ...q, images:[], solution:"", points:pts[i] }));
+      renHwQs(); syncHwKey(true);
+      toast(`✂️ Đã tách ${p.length} câu & chia ${fmtPts(hwTotal())} điểm. Thầy có thể sửa từng câu.`,"success"); return p.length;
+    };
+    window.hwEvenPts = async () => { if(!S.hwQs.length) return toast("Chưa có câu nào!","warn"); await applyPoints(S.hwQs, hwTotal(), false); renHwQs(); syncHwKey(); };
+    window.hwAiPts = async () => {
+      if (!S.hwQs.length) return toast("Chưa có câu nào — bấm ✂️ Tự tách câu trước!","warn");
+      setBoxSt("hw-ai-st","load","⚖️ AI đang chia điểm theo độ khó...");
+      const ai = await applyPoints(S.hwQs, hwTotal(), true); renHwQs(); syncHwKey();
+      setBoxSt("hw-ai-st", ai?"ok":"warn", ai ? `✅ AI đã chia ${fmtPts(hwTotal())} điểm theo độ khó. Nếu đã có barem từng ý, bấm 🔑 AI giải & lập barem để khớp lại điểm.` : "⚠️ AI chưa phản hồi nên đã chia theo loại câu.");
+    };
+    async function hwImgs() { return (await Promise.all(S.hwFormImgs.slice(0,4).map(imgToB64))).filter(Boolean); }
+    window.hwAiSolve = async () => {
+      if (!S.hwQs.length) return toast("Chưa có câu nào — bấm ✂️ Tự tách câu trước!","warn");
+      try {
+        const idx = S.hwQs.map((_,i)=>i), imgs = await hwImgs();
+        const r = await solveInto(S.hwQs, idx, imgs, imgs.length?"Có kèm ảnh đề/hình vẽ của bài tập.":"", "hw-ai-st", (q,x)=>{ q.answer = normAns(q,x.answer); q.solution = x.solution; });
+        renHwQs(); syncHwKey(true); setBoxSt("hw-ai-st", r.unsure.length?"warn":"ok", solveMsg(r, idx.length));
+      } catch (e) { setBoxSt("hw-ai-st","err",`❌ ${esc(e.message)}`); }
+    };
+    window.hwAiAll = async () => {
+      const desc = $("hw-d").value.trim(); if (!desc && !S.hwFormImgs.length) return toast("Nhập đề hoặc thêm ảnh đề trước!","warn");
+      try {
+        setBoxSt("hw-ai-st","load","✨ Bước 1/3: đang tách câu...");
+        let qs = desc ? parseExamText(desc, []) : [];
+        if (!qs.length) {
+          const rep = await callGemini(`Bóc tách toàn bộ câu hỏi/bài tập trong đề sau thành mảng JSON (bỏ tiêu đề, dòng hướng dẫn). Công thức viết LaTeX trong $...$, tập hợp dùng \\{ và \\}. Bài có nhiều ý a), b), c) giữ type "essay" và gộp vào "text". Chỉ dùng "mc" khi có đủ 4 phương án A-D, "tf" khi có 4 ý a-d Đúng/Sai. Chưa biết đáp án thì để "" và points 1.\n\n${desc}`, await hwImgs(), true, EXAM_SCHEMA);
+          qs = safeParseJson(rep, true).map(q=>{ const t=["mc","tf","short","essay"].includes(q.type)?q.type:"essay"; return { id:uid("q"), type:t, text:fixBrokenLatex(String(q.text||"").trim()), options:(t==="mc"||t==="tf")?[0,1,2,3].map(i=>fixBrokenLatex(String(q.options?.[i]||""))):[], images:[], answer:"", solution:"", points:1 }; });
+        }
+        if (!qs.length) throw new Error("Không tìm thấy câu hỏi nào trong đề.");
+        S.hwQs = qs.map(q=>({ ...q, images:[], solution:"" })); renHwQs();
+        setBoxSt("hw-ai-st","load",`✨ Bước 2/3: AI chia ${fmtPts(hwTotal())} điểm cho ${qs.length} câu...`);
+        const ai = await applyPoints(S.hwQs, hwTotal(), true); renHwQs();
+        const imgs = await hwImgs(), r = await solveInto(S.hwQs, S.hwQs.map((_,i)=>i), imgs, imgs.length?"Có kèm ảnh đề/hình vẽ của bài tập.":"", "hw-ai-st", (q,x)=>{ q.answer = normAns(q,x.answer); q.solution = x.solution; });
+        renHwQs(); syncHwKey(true);
+        setBoxSt("hw-ai-st", r.unsure.length||!ai?"warn":"ok", `✅ Xong: ${S.hwQs.length} câu • ${fmtPts(hwTotal())} điểm${ai?"":" (chia theo loại câu)"} • đã lập đáp án & barem. ${r.unsure.length?`⚠️ Câu ${r.unsure.join(", ")} cần thầy kiểm tra. `:""}Thầy đọc lại rồi bấm Lưu.`);
+      } catch (e) { setBoxSt("hw-ai-st","err",`❌ ${esc(e.message)}`); }
+    };
+
     window.openHwForm = (hwId=null) => {
       if (!S.grades.length) return toast("Tạo Khối lớp trước!","warn");
       S.editHwId = hwId; const hw = hwId ? S.homeworks.find(x=>x.id===hwId) : null;
       S.hwFormImgs = hw ? [...(hw.attachments||[])] : [];
+      S.hwQs = hw ? JSON.parse(JSON.stringify(hw.questions||[])) : []; S.hwKManual = hw ? (hw.keyAuto===false || (!!hw.answerKey && hw.keyAuto===undefined)) : false;
       openModal(hw ? "✏️ Sửa bài tập & Barem" : "📝 Giao bài tập (Word + Ảnh/PDF + Barem AI)", `<form onsubmit="saveHw(event)" class="space-y-3" onpaste="pasteHwFormImg(event)">
         <div class="grid sm:grid-cols-4 gap-2.5">
           <div><label class="block text-xs font-black mb-1">Khối</label><select id="hw-g" class="w-full px-3 py-2 rounded-xl border-2 border-purple-200 font-bold text-sm">${S.grades.map(g=>`<option value="${g.id}" ${hw?.gradeId===g.id?"selected":""}>${esc(g.name)}</option>`).join("")}</select></div>
@@ -1864,6 +2019,21 @@ input:focus,textarea:focus,select:focus{border-color:var(--lav)!important;box-sh
           <div id="hw-d-pv" class="p-2 rounded-xl bg-white border text-xs min-h-[28px]"></div>
           <div id="hw-att-list" class="flex flex-wrap gap-2"></div>
         </div>
+        <div class="p-3 rounded-2xl bg-sky-50 border-2 border-sky-200 space-y-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-xs font-black text-sky-900 mr-1">✂️ Tách câu & chia điểm:</span>
+            <label class="text-xs font-bold">Tổng điểm <input id="hw-tot" type="number" min="1" step="0.5" value="${hw?.totalPoints||10}" oninput="updHwSum();syncHwKey()" class="w-14 px-1 py-1 rounded-lg border bg-white text-center font-black" /></label>
+            <button type="button" onclick="hwSplitLocal()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-sky-600 text-white font-black text-xs">✂️ Tự tách câu</button>
+            <button type="button" onclick="hwAiAll()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-fuchsia-500 text-white font-black text-xs" title="Tách câu → chia điểm theo độ khó → giải & lập barem">✨ AI làm tất cả</button>
+            <button type="button" onclick="hwAiPts()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-violet-600 text-white font-black text-xs">⚖️ AI chia điểm</button>
+            <button type="button" onclick="hwEvenPts()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-white border text-sky-900 font-black text-xs">➗ Chia nhanh</button>
+            <button type="button" onclick="hwAiSolve()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-fuchsia-600 text-white font-black text-xs">🔑 AI giải & lập barem</button>
+            <button type="button" onclick="hwAddQ()" class="px-2.5 py-1.5 rounded-xl bg-white border font-black text-xs">+ Thêm câu</button>
+            <span id="hw-sum" class="ml-auto"></span>
+          </div>
+          <div class="text-[11px] font-bold text-sky-800">💡 Chỉ cần dán đề (Word / Ảnh / PDF) rồi bấm <b>✨ AI làm tất cả</b>: AI tách câu, chia điểm, giải và lập barem. Thầy chỉ cần kiểm tra lại.</div>
+          <div id="hw-ql" class="space-y-2"></div>
+        </div>
         <div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-xs font-black text-amber-900 mr-1">🔑 Barem:</span>
@@ -1871,12 +2041,12 @@ input:focus,textarea:focus,select:focus{border-color:var(--lav)!important;box-sh
             <label class="btn-3d px-2.5 py-1.5 rounded-xl bg-fuchsia-600 text-white font-black text-xs cursor-pointer">🤖 AI đọc Barem<input type="file" accept="image/*,.pdf,application/pdf" multiple class="hidden" onchange="impHwBaremAi(this.files);this.value=''" /></label>
             <button type="button" onclick="aiGenHwBarem()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-indigo-600 text-white font-black text-xs">✨ AI tự giải tạo Barem</button>
           </div>
-          <textarea id="hw-k" rows="4" placeholder="Đáp án chi tiết & thang điểm 10..." class="w-full p-2.5 rounded-xl border border-amber-300 bg-white text-sm">${esc(hw?.answerKey||"")}</textarea>
+          <textarea id="hw-k" rows="6" oninput="S.hwKManual=true" placeholder="Đáp án chi tiết & thang điểm 10..." class="w-full p-2.5 rounded-xl border border-amber-300 bg-white text-sm">${esc(hw?.answerKey||"")}</textarea>
           <label class="inline-flex items-center gap-2 text-xs font-black text-amber-900 cursor-pointer"><input id="hw-sh" type="checkbox" ${hw?.showAnswers!==false?"checked":""} class="accent-violet-600" /> Cho học sinh xem đáp án mẫu sau khi thầy đã chấm</label>
         </div>
         <button class="btn-3d w-full py-2.5 rounded-2xl bg-violet-600 text-white font-black">💾 Lưu & Giao bài tập</button>
       </form>`, "max-w-3xl");
-      updMathPv("hw-d","hw-d-pv"); renHwAtts();
+      updMathPv("hw-d","hw-d-pv"); renHwAtts(); renHwQs();
     };
     function renHwAtts() { const b=$("hw-att-list"); if(b) b.innerHTML = S.hwFormImgs.map((s,i)=>`<div class="relative"><img src="${s}" onclick="zoomImg(this.src)" class="w-20 h-20 object-cover rounded-xl border bg-white cursor-zoom-in" /><button type="button" onclick="S.hwFormImgs.splice(${i},1);renHwAtts()" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-500 text-white text-[10px]">✕</button></div>`).join(""); }
     window.renHwAtts = renHwAtts;
@@ -1899,7 +2069,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--lav)!important;box-sh
       if(!f) return;
       try {
         const {text,images,eqCount,legacyMathCount} = await extractDocxFull(f);
-        $("hw-d").value = cleanHwText(text); updMathPv("hw-d","hw-d-pv");
+        $("hw-d").value = cleanHwText(text); updMathPv("hw-d","hw-d-pv"); hwSplitLocal(true);
         if(images.length){ S.hwFormImgs.push(...images); renHwAtts(); }
         setBoxSt("hw-ai-st", legacyMathCount?"warn":"ok", `✅ Đã nhập Word (${eqCount} công thức, ${images.length} ảnh).${legacyMathCount?` ⚠️ Có ${legacyMathCount} công thức MathType cũ — nên xuất Word ra PDF rồi bấm AI đọc Ảnh/PDF.`:""}`);
       } catch(e){ setBoxSt("hw-ai-st","err","❌ "+esc(e.message)); }
@@ -1909,7 +2079,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--lav)!important;box-sh
       setBoxSt("hw-ai-st","load","🤖 AI đang đọc đề bài tập...");
       try {
         const r = await callGemini("Trích xuất nguyên văn đề bài tập (bỏ đầu trang trường/lớp). Mọi công thức, tập hợp (dùng \\{ và \\}), phân số, căn, mũ viết chuẩn LaTeX đặt trong $...$.", await prepAiFiles(fs), false);
-        $("hw-d").value = fixBrokenLatex(r.trim()); updMathPv("hw-d","hw-d-pv");
+        $("hw-d").value = fixBrokenLatex(r.trim()); updMathPv("hw-d","hw-d-pv"); hwSplitLocal(true);
         for (const f of Array.from(fs)) if (f.type.startsWith("image/")) S.hwFormImgs.push(await compressImg(f,850,.68));
         renHwAtts(); setBoxSt("hw-ai-st","ok","✅ AI đã trích xuất xong đề bài tập!");
       } catch(e){ setBoxSt("hw-ai-st","err","❌ "+esc(e.message)); }
@@ -1930,8 +2100,9 @@ input:focus,textarea:focus,select:focus{border-color:var(--lav)!important;box-sh
     window.saveHw = async e => {
       e.preventDefault(); const id = S.editHwId || uid("hw"), old = S.homeworks.find(x=>x.id===id);
       const maxAttempts = Math.max(0, parseInt($("hw-ma").value, 10) || 0);
+      syncHwKey(false);
       { const _o=toTs($("hw-open").value), _c=toTs($("hw-close").value); if (_o&&_c&&_c<=_o) return toast("Giờ khóa phải sau giờ mở!","warn"); }
-      await dbSave("homeworks", id, { gradeId:$("hw-g").value, title:$("hw-t").value.trim(), due:$("hw-due").value.trim(), openAt:toTs($("hw-open").value), closeAt:toTs($("hw-close").value), maxAttempts, extraAttempts:old?.extraAttempts||{}, desc:$("hw-d").value.trim(), answerKey:$("hw-k").value.trim(), attachments:[...S.hwFormImgs], showAnswers:$("hw-sh").checked, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() });
+      await dbSave("homeworks", id, { gradeId:$("hw-g").value, title:$("hw-t").value.trim(), due:$("hw-due").value.trim(), openAt:toTs($("hw-open").value), closeAt:toTs($("hw-close").value), maxAttempts, extraAttempts:old?.extraAttempts||{}, desc:$("hw-d").value.trim(), answerKey:$("hw-k").value.trim(), attachments:[...S.hwFormImgs], showAnswers:$("hw-sh").checked, questions:S.hwQs.map(q=>({...q})), totalPoints:hwTotal(), keyAuto:!S.hwKManual, createdAt:old?.createdAt||Date.now(), updatedAt:Date.now() });
       closeModal(); toast("Đã lưu bài tập!","success");
     };
     window.delHw = async id => { if(!(await confirmBox("Xóa bài tập?","Xóa cả các bài nộp?","🗑️"))) return; for(const s of S.hwSubs.filter(x=>x.hwId===id)) await dbDel("hwSubs",s.id); await dbDel("homeworks",id); };
@@ -2070,6 +2241,15 @@ input:focus,textarea:focus,select:focus{border-color:var(--lav)!important;box-sh
           <button type="button" onclick="addQ('essay')" class="px-2.5 py-1 rounded-xl bg-white border font-black text-xs">+ Tự luận</button>
           <button type="button" onclick="S.bQs=[];renBQs()" class="ml-auto px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 font-black text-xs">🧹 Xóa hết</button>
         </div>
+        <div class="p-2.5 rounded-2xl bg-sky-50 border border-sky-200 flex flex-wrap items-center gap-1.5">
+          <span class="text-xs font-black text-sky-900">🤖 AI hỗ trợ:</span>
+          <label class="text-xs font-bold">Tổng điểm <input id="eb-tot" type="number" min="1" step="0.5" value="${ex&&ptsSum(ex.questions)?ptsSum(ex.questions):10}" oninput="updExSum()" class="w-14 px-1 py-1 rounded-lg border bg-white text-center font-black" /></label>
+          <button type="button" onclick="exAiPts(true)" class="btn-3d px-2.5 py-1.5 rounded-xl bg-violet-600 text-white font-black text-xs">⚖️ AI chia điểm</button>
+          <button type="button" onclick="exAiPts(false)" class="btn-3d px-2.5 py-1.5 rounded-xl bg-white border text-sky-900 font-black text-xs">➗ Chia nhanh theo loại câu</button>
+          <button type="button" onclick="exAiSolve()" class="btn-3d px-2.5 py-1.5 rounded-xl bg-fuchsia-600 text-white font-black text-xs">🔑 AI giải & điền đáp án/barem</button>
+          <label class="inline-flex items-center gap-1 text-[11px] font-bold text-sky-900"><input id="eb-ow" type="checkbox" class="accent-fuchsia-600" /> ghi đè đáp án có sẵn</label>
+          <span id="eb-sum" class="ml-auto"></span>
+        </div>
         <div class="text-[11px] font-bold text-slate-500">💡 Mẹo chèn hình vẽ: chụp ảnh bằng <b>Win + Shift + S</b> (hoặc Copy ảnh), rồi bấm vào khung câu hỏi nhấn <b>Ctrl + V</b> hoặc bấm nút <b>📋 Dán</b>.</div>
         <div id="eb-ql" class="space-y-3"></div>
         <button onclick="saveEx()" class="btn-3d w-full py-2.5 rounded-2xl bg-emerald-500 text-white font-black">💾 Lưu & Cập nhật trực tiếp</button>
@@ -2185,7 +2365,7 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
       }
     };
     window.updQ = (i,k,v) => {
-      S.bQs[i][k]=k==="points"?+v:v;
+      S.bQs[i][k]=k==="points"?+v:v; if(k==="points") updExSum();
       if(k==="type"){ if((v==="mc"||v==="tf")&&S.bQs[i].options.length<4) S.bQs[i].options=["","","",""]; renBQs(); }
       else if(k==="text") updQPv(i);
     };
@@ -2222,7 +2402,7 @@ Quy tắc bắt buộc về công thức Toán/KHTN:
           <div id="qpv_${i}"></div>
         </div>
       </div>`).join("") : `<div class="p-6 text-center rounded-2xl bg-slate-50 border-2 border-dashed text-xs font-bold text-slate-400">Chưa có câu hỏi nào.</div>`;
-      S.bQs.forEach((_, i) => updQPv(i));
+      S.bQs.forEach((_, i) => updQPv(i)); updExSum();
     }
     window.renBQs = renBQs;
     window.saveEx = async () => {
